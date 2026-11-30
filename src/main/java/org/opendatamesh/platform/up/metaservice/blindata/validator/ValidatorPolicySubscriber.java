@@ -1,6 +1,5 @@
 package org.opendatamesh.platform.up.metaservice.blindata.validator;
 
-import com.google.common.collect.Lists;
 import org.opendatamesh.platform.up.metaservice.blindata.client.odm.OdmPolicyClient;
 import org.opendatamesh.platform.up.metaservice.blindata.client.odm.OdmPolicyEngineClient;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.policy.OdmPolicyEngineSearchOptions;
@@ -8,6 +7,8 @@ import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.policy.Od
 import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.policy.OdmPolicyEvaluationEventResource;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.policy.OdmPolicyResource;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.policy.OdmPolicySearchOptions;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -15,10 +16,16 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import jakarta.annotation.PostConstruct;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Configuration
 public class ValidatorPolicySubscriber {
+
+    private static final Logger log = LoggerFactory.getLogger(ValidatorPolicySubscriber.class);
+    private static final List<String> EVALUATION_EVENTS = List.of("DATA_PRODUCT_CREATION", "DATA_PRODUCT_VERSION_CREATION");
 
     @Value("${blindata.validator.active}")
     private boolean validatorIsActive;
@@ -48,21 +55,56 @@ public class ValidatorPolicySubscriber {
         Optional<OdmPolicyEngineResource> existingEngine = findPolicyEngine(policyEngineClient);
         OdmPolicyEngineResource policyEngine = existingEngine.orElseGet(() -> createPolicyEngine(policyEngineClient));
 
-        OdmPolicyResource policyResource = new OdmPolicyResource();
-        policyResource.setPolicyEngine(policyEngine);
-        policyResource.setBlockingFlag(isPolicyBlocking);
-        policyResource.setName(policyName);
-
-        OdmPolicyEvaluationEventResource dpCreation = new OdmPolicyEvaluationEventResource();
-        dpCreation.setEvent("DATA_PRODUCT_VERSION_CREATION");
-        OdmPolicyEvaluationEventResource dpvCreation = new OdmPolicyEvaluationEventResource();
-        dpvCreation.setEvent("DATA_PRODUCT_CREATION");
-        policyResource.setEvaluationEvents(Lists.newArrayList(dpCreation, dpvCreation));
-
-
-        if (!policyExists(policyClient, policyEngine, policyResource.getName())) {
+        Optional<OdmPolicyResource> existingPolicy = findPolicy(policyEngine);
+        if (existingPolicy.isEmpty()) {
+            OdmPolicyResource policyResource = new OdmPolicyResource();
+            policyResource.setPolicyEngine(policyEngine);
+            policyResource.setName(policyName);
+            policyResource.setBlockingFlag(isPolicyBlocking);
+            policyResource.setEvaluationEvents(buildEvaluationEvents());
             policyClient.createPolicy(policyResource);
+            log.info("Created validator policy [{}] with blockingFlag={}", policyName, isPolicyBlocking);
+        } else {
+            updatePolicyIfChanged(existingPolicy.get(), policyEngine);
         }
+    }
+
+    /**
+     * Aligns an existing policy with the configuration. Without this, changing
+     * blindata.validator.policy.blocking has no effect once the policy has been created.
+     * The policy service versions policies: the PUT creates a new last version under the same rootId.
+     */
+    private void updatePolicyIfChanged(OdmPolicyResource existing, OdmPolicyEngineResource policyEngine) {
+        boolean blockingChanged = !Boolean.valueOf(isPolicyBlocking).equals(existing.getBlockingFlag());
+        boolean eventsChanged = !eventNames(existing.getEvaluationEvents()).equals(eventNames(buildEvaluationEvents()));
+        if (!blockingChanged && !eventsChanged) {
+            return;
+        }
+
+        Long rootId = existing.getRootId() != null ? existing.getRootId() : existing.getId();
+        existing.setId(null);
+        existing.setRootId(rootId);
+        existing.setPolicyEngine(policyEngine);
+        existing.setBlockingFlag(isPolicyBlocking);
+        existing.setEvaluationEvents(buildEvaluationEvents());
+        policyClient.modifyPolicy(rootId, existing);
+        log.info("Updated validator policy [{}] (rootId {}) to blockingFlag={} and evaluation events {}",
+                policyName, rootId, isPolicyBlocking, EVALUATION_EVENTS);
+    }
+
+    private List<OdmPolicyEvaluationEventResource> buildEvaluationEvents() {
+        return EVALUATION_EVENTS.stream().map(name -> {
+            OdmPolicyEvaluationEventResource event = new OdmPolicyEvaluationEventResource();
+            event.setEvent(name);
+            return event;
+        }).collect(Collectors.toList());
+    }
+
+    private static Set<String> eventNames(List<OdmPolicyEvaluationEventResource> events) {
+        if (events == null) {
+            return Set.of();
+        }
+        return events.stream().map(OdmPolicyEvaluationEventResource::getEvent).collect(Collectors.toSet());
     }
 
     private Optional<OdmPolicyEngineResource> findPolicyEngine(OdmPolicyEngineClient policyEngineClient) {
@@ -78,12 +120,12 @@ public class ValidatorPolicySubscriber {
         return policyEngineClient.createPolicyEngine(policyEngine);
     }
 
-    private boolean policyExists(OdmPolicyClient policyClient, OdmPolicyEngineResource policyEngine, String policyName) {
+    private Optional<OdmPolicyResource> findPolicy(OdmPolicyEngineResource policyEngine) {
         OdmPolicySearchOptions filter = new OdmPolicySearchOptions();
         filter.setPolicyEngineName(policyEngine.getName());
         filter.setName(policyName);
 
-        return !policyClient.getPolicies(Pageable.ofSize(1), filter).isEmpty();
+        return policyClient.getPolicies(Pageable.ofSize(1), filter).get().findFirst();
     }
 
 }
