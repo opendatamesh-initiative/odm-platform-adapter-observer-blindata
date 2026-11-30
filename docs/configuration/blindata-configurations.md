@@ -95,8 +95,10 @@ Configure automatic cleanup of deprecated assets:
 ```yaml
 blindata:
   dataProducts:
-    assetsCleanup: true  # Default: true
+    assetsCleanup: true  # Default: false
 ```
+
+The packaged `application.yml` sets `assetsCleanup: false`, so the cleanup runs only when you enable it.
 
 **Purpose**: Enables or disables the cleanup of deprecated assets associated with data product ports. When enabled, any
 quality checks defined in the Data Product Quality Suite but no longer listed in the quality section of the data product
@@ -230,7 +232,7 @@ blindata:
 | `systemTechnologyRegex`                  | String  | `[^:]*`                 | No       | Full match on `promises.platform` for `system.technology` |
 | `dependsOnSystemNameRegex`               | String  | `blindata:systems:(.+)` | No       | `dependsOn` / `x-dependsOn` only; first capture group |
 | `enableAsync`                            | Boolean | `false`                 | No       | Enable async processing            |
-| `dataProducts.assetsCleanup`             | Boolean | `true`                  | No       | Enable assets cleanup              |
+| `dataProducts.assetsCleanup`             | Boolean | `false`                 | No       | Enable assets cleanup              |
 | `dataProducts.additionalPropertiesRegex` | String  | `\\bx-([\\S]+)`         | No       | Regex for additional properties    |
 | `dataProducts.domainTeamInheritance`     | String  | `OFF`                   | No       | Domain team inheritance mode: `OFF`, `IF_MISSING`, `ALWAYS` |
 | `dataProducts.missingDomainBlocksPublication` | Boolean | `false`            | No       | When `domainTeamInheritance` is not `OFF`, a domain that cannot be found fails validation |

@@ -57,19 +57,14 @@ When notification service `apiVersion` is **v2**, the adapter uses a dual subscr
 
   ```yaml
   blindata:
-    eventHandlers: |
-      [
-        {
-          "eventType": "DATA_PRODUCT_VERSION_CREATED",
-          "filter": "#root['afterState']['info']['fullyQualifiedName'] == 'urn:org.opendatamesh:dataproducts:hrs:users'",
-          "activeUseCases": [
-            "DATA_PRODUCT_UPLOAD",
-            "DATA_PRODUCT_VERSION_UPLOAD",
-            "STAGES_UPLOAD",
-            "POLICIES_UPLOAD"
-          ]
-        }
-      ]
+    eventHandlers:
+      - eventType: DATA_PRODUCT_VERSION_CREATED
+        filter: "#root['afterState']['info']['fullyQualifiedName'] == 'urn:org.opendatamesh:dataproducts:hrs:users'"
+        activeUseCases:
+          - DATA_PRODUCT_UPLOAD
+          - DATA_PRODUCT_VERSION_UPLOAD
+          - STAGES_UPLOAD
+          - POLICIES_UPLOAD
   ```
 
 **Note:** _It is always mandatory to specify the event type._
@@ -201,55 +196,35 @@ This configuration uses V2 event types. It applies when both notification servic
 
 ```yaml
 blindata:
-  eventHandlers: |
-    [
-      {
-        "eventType": "DATA_PRODUCT_INITIALIZED",
-        "filter": "",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_VERSION_PUBLISHED",
-        "filter": "",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD",
-          "DATA_PRODUCT_VERSION_UPLOAD",
-          "QUALITY_UPLOAD",
-          "PROBES_UPLOAD",
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_DELETED",
-        "activeUseCases": [
-          "DATA_PRODUCT_REMOVAL"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_VERSION_DELETED",
-        "activeUseCases": [
-          "DATA_PRODUCT_VERSION_REMOVAL"
-        ]
-      },
-      {
-        "eventType": "ACTIVITY_SUCCEEDED",
-        "filter": "",
-        "activeUseCases": [
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "ACTIVITY_FAILED",
-        "filter": "",
-        "activeUseCases": [
-          "POLICIES_UPLOAD"
-        ]
-      }
-    ]
+  eventHandlers:
+    - eventType: DATA_PRODUCT_INITIALIZED
+      filter: ""
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+    - eventType: DATA_PRODUCT_VERSION_PUBLISHED
+      filter: ""
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+        - DATA_PRODUCT_VERSION_UPLOAD
+        - QUALITY_UPLOAD
+        - PROBES_UPLOAD
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
+    - eventType: DATA_PRODUCT_DELETED
+      activeUseCases:
+        - DATA_PRODUCT_REMOVAL
+    - eventType: DATA_PRODUCT_VERSION_DELETED
+      activeUseCases:
+        - DATA_PRODUCT_VERSION_REMOVAL
+    - eventType: ACTIVITY_SUCCEEDED
+      filter: ""
+      activeUseCases:
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
+    - eventType: ACTIVITY_FAILED
+      filter: ""
+      activeUseCases:
+        - POLICIES_UPLOAD
 ```
 
 The last two handlers react to the DevOps 2.0 activity outcomes. They need the Registry client with `active: true` and
@@ -292,8 +267,9 @@ The activity name is the DevOps 2.0 activity, which is the `lifecycleInfo` key o
 #### Example 3: Environment-specific, one tenant per environment (DevOps 2.0)
 
 One ODM platform, one Blindata tenant per environment, one observer instance per tenant. Each tenant holds only the
-version currently deployed in its environment. The instances differ only in the tenant, the observer name, the base URL
-and the activity name in the filter. This is the configuration of the `prod` instance; the `dev` instance is the same
+version currently deployed in its environment, and records the stages of every environment: the deployments of the
+other environments upload only their stage. The instances differ only in the tenant, the observer name, the base URL
+and the activity name in the filters. This is the configuration of the `prod` instance; the `dev` instance is the same
 with `dev` in place of `prod`.
 
 ```yaml
@@ -303,6 +279,10 @@ server:
 blindata:
   tenantUUID: <prod tenant uuid>
   eventHandlers:
+    - eventType: ACTIVITY_SUCCEEDED
+      filter: "#root['eventContent']['activity']['name'] != 'prod'"
+      activeUseCases:
+        - STAGES_UPLOAD
     - eventType: ACTIVITY_SUCCEEDED
       filter: "#root['eventContent']['activity']['name'] == 'prod'"
       activeUseCases:
@@ -347,28 +327,20 @@ This configuration handles the complete lifecycle of a data product:
 
 ```yaml
 blindata:
-  eventHandlers: |
-    [
-      {
-        "eventType": "DATA_PRODUCT_VERSION_CREATED",
-        "filter":"",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD",     
-          "DATA_PRODUCT_VERSION_UPLOAD",
-          "QUALITY_UPLOAD",
-          "PROBES_UPLOAD",
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
-        "activeUseCases": [
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      }
-    ]
+  eventHandlers:
+    - eventType: DATA_PRODUCT_VERSION_CREATED
+      filter: ""
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+        - DATA_PRODUCT_VERSION_UPLOAD
+        - QUALITY_UPLOAD
+        - PROBES_UPLOAD
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
+    - eventType: DATA_PRODUCT_ACTIVITY_COMPLETED
+      activeUseCases:
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
 ```
 
 #### Example 5: Environment-specific deployment strategy (V1)
@@ -388,33 +360,22 @@ production environment.
 
 ```yaml
 blindata:
-  eventHandlers: |
-    [
-      {
-        "eventType": "DATA_PRODUCT_VERSION_CREATED",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
-        "filter": "#root['afterState']['activity']['stage'] == 'dev'",
-        "activeUseCases": [
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
-        "filter": "#root['afterState']['activity']['stage'] == 'prod'",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD",
-          "DATA_PRODUCT_VERSION_UPLOAD",
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-          ]
-      }
-    ]
+  eventHandlers:
+    - eventType: DATA_PRODUCT_VERSION_CREATED
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+    - eventType: DATA_PRODUCT_ACTIVITY_COMPLETED
+      filter: "#root['afterState']['activity']['stage'] == 'dev'"
+      activeUseCases:
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
+    - eventType: DATA_PRODUCT_ACTIVITY_COMPLETED
+      filter: "#root['afterState']['activity']['stage'] == 'prod'"
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+        - DATA_PRODUCT_VERSION_UPLOAD
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
 ```
 
 #### Example 6: Marketplace integration (V1 only)
@@ -423,14 +384,9 @@ This configuration handles marketplace access request results:
 
 ```yaml
 blindata:
-  eventHandlers: |
-    [
-      {
-        "eventType": "MARKETPLACE_EXECUTOR_RESULT_RECEIVED",
-        "filter": "#root['afterState']['type'] == 'ACCESS_REQUEST_RESULT'",
-        "activeUseCases": [
-          "MARKETPLACE_ACCESS_REQUEST_PORTS_UPDATE"
-        ]
-      }
-    ]
+  eventHandlers:
+    - eventType: MARKETPLACE_EXECUTOR_RESULT_RECEIVED
+      filter: "#root['afterState']['type'] == 'ACCESS_REQUEST_RESULT'"
+      activeUseCases:
+        - MARKETPLACE_ACCESS_REQUEST_PORTS_UPDATE
 ```

@@ -9,7 +9,7 @@
 [![Java](https://img.shields.io/badge/Java-21+-orange?style=flat-square&logo=java)](https://openjdk.java.net/)
 [![Maven](https://img.shields.io/badge/Maven-3.8.6+-red?style=flat-square&logo=apache-maven)](https://maven.apache.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green?style=flat-square)](LICENSE)
-[![Documentation](https://img.shields.io/badge/Documentation-Complete-blue?style=flat-square&logo=read-the-docs)](docs/README.md)
+[![Documentation](https://img.shields.io/badge/Documentation-Complete-blue?style=flat-square&logo=read-the-docs)](docs/configuration.md)
 
 </div>
 
@@ -158,7 +158,7 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 
 ## 🆘 Support
 
-- 📖 **[Documentation](docs/README.md)** - Complete guides and examples
+- 📖 **[Documentation](docs/configuration.md)** - Complete guides and examples
 - 🐛 **[Issues](https://github.com/opendatamesh-initiative/odm-platform-adapter-observer-blindata/issues)** - Report bugs
   and request features
 - 💬 **[Discussions](https://github.com/opendatamesh-initiative/odm-platform-adapter-observer-blindata/discussions)** -

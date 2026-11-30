@@ -66,7 +66,7 @@ If you want the catalog to show every version as soon as it is published, use th
 | Blindata tenants | 1 | 1 | 1 per environment | 1 per environment |
 | Observer instances | 1 | 1 | 1 per tenant | 1 per ODM |
 | Catalog shows | The last published version | The version deployed in production | In each tenant, the version deployed in its environment | In each tenant, the version of its ODM |
-| Lower environments visible | - | As stages of the production data product | In their own tenant | In their own tenant |
+| Other environments visible | - | As stages of the production data product | In their own tenant, and as stages in every tenant | In their own tenant |
 | Alignment effort | None | None | [Tenant alignment rules](#keeping-the-tenants-aligned) | Reference data only |
 
 Choose **B** when one catalog is enough and lower environments matter only as lifecycle information. Choose **C** when
@@ -151,15 +151,18 @@ Notes:
 ## C. Multiple environments, one tenant per environment
 
 One ODM platform with several environments, one Blindata tenant per environment, one observer instance per tenant. Each
-tenant holds only the version currently deployed in its environment.
+tenant holds only the version currently deployed in its environment, and the stages of every environment with the
+version deployed there, so each catalog shows where the data product is deployed.
 
 ```mermaid
 flowchart LR
   ODM["ODM platform<br/>dev, prod activities"]
   ODM -->|"BLINDATA-DEV / -DEV-V2"| OD["Observer dev"]
   ODM -->|"BLINDATA-PROD / -PROD-V2"| OP["Observer prod"]
-  OD -->|"activity dev succeeded"| TD["Blindata dev tenant<br/>dev version"]
-  OP -->|"activity prod succeeded"| TP["Blindata prod tenant<br/>prod version"]
+  OD -->|"dev succeeded: full upload"| TD["Blindata dev tenant<br/>dev version<br/>stages dev, prod"]
+  OD -->|"prod succeeded: stage only"| TD
+  OP -->|"prod succeeded: full upload"| TP["Blindata prod tenant<br/>prod version<br/>stages dev, prod"]
+  OP -->|"dev succeeded: stage only"| TP
 ```
 
 The instances share the same configuration, except for the values in this table:
@@ -170,7 +173,7 @@ The instances share the same configuration, except for the values in this table:
 | `blindata.tenantUUID` and credentials | dev tenant | prod tenant |
 | `blindata.roleUuid` | role UUID in the dev tenant | role UUID in the prod tenant |
 | `odm.productPlane.notificationService.subscribeWithName` | `BLINDATA-DEV` | `BLINDATA-PROD` |
-| Activity name in the `ACTIVITY_SUCCEEDED` filter | `dev` | `prod` |
+| Activity name in the `ACTIVITY_SUCCEEDED` filters | `dev` | `prod` |
 | `blindata.validator.active` | `false` | `true` (see [Validator](#validator)) |
 
 Configuration of the `prod` instance:
@@ -186,6 +189,10 @@ blindata:
   validator:
     active: true
   eventHandlers:
+    - eventType: ACTIVITY_SUCCEEDED
+      filter: "#root['eventContent']['activity']['name'] != 'prod'"
+      activeUseCases:
+        - STAGES_UPLOAD
     - eventType: ACTIVITY_SUCCEEDED
       filter: "#root['eventContent']['activity']['name'] == 'prod'"
       activeUseCases:
@@ -233,7 +240,9 @@ only if the configurations and the reference data are aligned.
 - Give every instance its own `subscribeWithName` and `server.baseUrl`. The Notification service identifies an observer
   by name: two instances with the same name overwrite each other's subscription, and only one of them receives events.
 - Every instance receives every event. The filter on the activity name is what keeps an instance out of the other
-  environments. An `ACTIVITY_SUCCEEDED` handler without a filter would make every tenant follow every deployment.
+  environments: the full upload runs only for the activity of the instance's environment (`== 'prod'`), the stage
+  upload for all the others (`!= 'prod'`). A full-upload handler without a filter would make every tenant follow every
+  deployment.
 
 #### Data product identity
 
@@ -258,6 +267,22 @@ The upload looks up, by name, objects that it does not create. They must exist i
   instance its own key (for example `x-blindataConnectionNameDev` and `x-blindataConnectionNameProd`) and set both in
   the descriptor.
 
+#### Stages
+
+Every tenant records the stages of every environment, so each catalog shows which version is deployed where:
+
+- The instance of an environment runs `STAGES_UPLOAD` on `ACTIVITY_SUCCEEDED` of the other environments
+  (`!= 'prod'` in the `prod` instance, `!= 'dev'` in the `dev` instance). The full-upload handler of its own
+  environment includes `STAGES_UPLOAD` as well.
+- A DevOps 2.0 activity uploads one stage: the activity name, with the version of the descriptor deployed by the
+  activity. Blindata updates the stage with that name and leaves the other stages as they are, so the dev tenant can
+  show `dev 1.3.0` and `prod 1.2.0` while the data product itself is at `1.3.0`.
+- `STAGES_UPLOAD` skips a data product that is not in the tenant yet (warning `[#14]`). A tenant therefore records the
+  stages of the other environments only after the first deployment in its own environment. In the usual promotion
+  order (`dev` before `prod`) the prod tenant misses the `dev` stage of the first version, and receives it from the next
+  `dev` deployment.
+- A failed activity uploads no stage, so the stage keeps the last version that was deployed successfully.
+
 #### Governance policies
 
 - Subscribe every instance to `POLICY_CREATED`, `POLICY_UPDATED` and `POLICY_DELETED` with `POLICIES_ALIGN`, so that
@@ -274,9 +299,9 @@ upload use cases as a dry run against the tenant of the instance that owns it.
   reference data (usually production). Validation happens when the data product version is created in ODM, before it
   is deployed anywhere, so one check covers all environments.
 - If several instances must validate, give each one its own `policyEngine.name` and `policy.name`. The policy engine
-  records the URL of the instance that created it, and the observer does not update it: instances that share an engine
-  name send every evaluation to the first instance that created the engine, and overwrite each other's `blocking` flag
-  at every restart.
+  records the URL of one observer, which each instance sets to its own `server.baseUrl` at startup: instances that
+  share an engine name send every evaluation to whichever instance started last, and overwrite each other's `blocking`
+  flag at every restart.
 
 See [Validator Configuration](configuration/validator.md).
 
@@ -304,7 +329,8 @@ uploads the deployed version again.
 - [ ] `roleUuid` set to the owner role of each tenant.
 - [ ] Extraction settings identical in every instance.
 - [ ] Domains, teams, users, systems and probe connections present in every tenant.
-- [ ] `ACTIVITY_SUCCEEDED` filtered on the activity name of the environment.
+- [ ] `ACTIVITY_SUCCEEDED` with the full upload filtered on the activity name of the environment (`==`).
+- [ ] `ACTIVITY_SUCCEEDED` with `STAGES_UPLOAD` filtered on the other environments (`!=`).
 - [ ] `DATA_PRODUCT_DELETED` and `POLICY_*` handled by every instance.
 - [ ] Validator active in one instance only.
 - [ ] Registry V2 client active in every instance (`registryService.active: true`, `apiVersion: v2`).
