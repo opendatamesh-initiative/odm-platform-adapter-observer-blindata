@@ -49,6 +49,7 @@ public class ValidatorPolicySubscriberTest {
         engine = new OdmPolicyEngineResource();
         engine.setId(1L);
         engine.setName(ENGINE_NAME);
+        engine.setAdapterUrl("http://observer");
         when(policyEngineClient.getPolicyEngines(any(), any())).thenReturn(new PageImpl<>(List.of(engine)));
     }
 
@@ -109,6 +110,34 @@ public class ValidatorPolicySubscriberTest {
 
         verify(policyClient, never()).modifyPolicy(any(), any());
         verify(policyClient, never()).createPolicy(any());
+    }
+
+    @Test
+    void updatesExistingPolicyEngineWhenAdapterUrlDiffers() {
+        setBlocking(true);
+        engine.setAdapterUrl("http://old-observer");
+        when(policyEngineClient.modifyPolicyEngine(eq(1L), any())).thenAnswer(invocation -> invocation.getArgument(1));
+        OdmPolicyResource existing = existingPolicy(true, "DATA_PRODUCT_CREATION", "DATA_PRODUCT_VERSION_CREATION");
+        when(policyClient.getPolicies(any(), any())).thenReturn(new PageImpl<>(List.of(existing)));
+
+        subscriber.init();
+
+        ArgumentCaptor<OdmPolicyEngineResource> captor = ArgumentCaptor.forClass(OdmPolicyEngineResource.class);
+        verify(policyEngineClient).modifyPolicyEngine(eq(1L), captor.capture());
+        assertThat(captor.getValue().getAdapterUrl()).isEqualTo("http://observer");
+        assertThat(captor.getValue().getName()).isEqualTo(ENGINE_NAME);
+        verify(policyEngineClient, never()).createPolicyEngine(any());
+    }
+
+    @Test
+    void leavesExistingPolicyEngineAloneWhenAdapterUrlMatches() {
+        setBlocking(true);
+        OdmPolicyResource existing = existingPolicy(true, "DATA_PRODUCT_CREATION", "DATA_PRODUCT_VERSION_CREATION");
+        when(policyClient.getPolicies(any(), any())).thenReturn(new PageImpl<>(List.of(existing)));
+
+        subscriber.init();
+
+        verify(policyEngineClient, never()).modifyPolicyEngine(any(), any());
     }
 
     private void setBlocking(boolean blocking) {

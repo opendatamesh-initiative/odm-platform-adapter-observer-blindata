@@ -34,7 +34,7 @@ class OdmPolicyEngineClientImpl implements OdmPolicyEngineClient {
 
     @Override
     public OdmPolicyEngineResource modifyPolicyEngine(Long id, OdmPolicyEngineResource policyEngine) {
-        throw new NotImplementedException("modifyPolicyEngine not implemented yet");
+        return restUtils.put(this.policyEngineBaseUrl + "/api/v1/pp/policy/policy-engines/{id}", null, id, policyEngine, OdmPolicyEngineResource.class);
     }
 
     @Override

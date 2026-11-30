@@ -53,7 +53,9 @@ public class ValidatorPolicySubscriber {
         }
 
         Optional<OdmPolicyEngineResource> existingEngine = findPolicyEngine(policyEngineClient);
-        OdmPolicyEngineResource policyEngine = existingEngine.orElseGet(() -> createPolicyEngine(policyEngineClient));
+        OdmPolicyEngineResource policyEngine = existingEngine
+                .map(this::updatePolicyEngineIfChanged)
+                .orElseGet(() -> createPolicyEngine(policyEngineClient));
 
         Optional<OdmPolicyResource> existingPolicy = findPolicy(policyEngine);
         if (existingPolicy.isEmpty()) {
@@ -90,6 +92,22 @@ public class ValidatorPolicySubscriber {
         policyClient.modifyPolicy(rootId, existing);
         log.info("Updated validator policy [{}] (rootId {}) to blockingFlag={} and evaluation events {}",
                 policyName, rootId, isPolicyBlocking, EVALUATION_EVENTS);
+    }
+
+    /**
+     * Points an existing policy engine to this observer. The policy service sends every evaluation to the
+     * engine adapterUrl, which is otherwise set only when the engine is created: after a change of
+     * server.baseUrl the evaluations would keep going to the old address.
+     */
+    private OdmPolicyEngineResource updatePolicyEngineIfChanged(OdmPolicyEngineResource existing) {
+        if (baseUrl.equals(existing.getAdapterUrl())) {
+            return existing;
+        }
+        String previousUrl = existing.getAdapterUrl();
+        existing.setAdapterUrl(baseUrl);
+        OdmPolicyEngineResource updated = policyEngineClient.modifyPolicyEngine(existing.getId(), existing);
+        log.info("Updated validator policy engine [{}] adapterUrl from [{}] to [{}]", policyEngineName, previousUrl, baseUrl);
+        return updated != null ? updated : existing;
     }
 
     private List<OdmPolicyEvaluationEventResource> buildEvaluationEvents() {
