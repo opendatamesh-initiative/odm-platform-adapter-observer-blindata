@@ -11,6 +11,9 @@ validation settings.
 - [Blindata Configurations](configuration/blindata-configurations.md) - Configure metadata extraction, data product management, and issue management settings
 - [ODM Platform Configurations](configuration/odm-platform-configurations.md) - Configure connections to Open Data Mesh microservices (Policy, Registry, Notification)
 
+To run the observer for several environments or several Blindata tenants, see
+[Deployment Strategies](deployment-strategies.md).
+
 ## Overview
 
 The Blindata Observer configuration is organized into several key areas, each handling a specific aspect of the

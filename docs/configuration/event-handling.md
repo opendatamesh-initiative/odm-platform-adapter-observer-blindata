@@ -180,7 +180,7 @@ flowchart LR
 ### Reference configuration
 
 No handler for the DevOps 2.0 events is packaged in `application.yml`. Use the mapping below, which mirrors the V1
-`DATA_PRODUCT_ACTIVITY_COMPLETED` default (see Examples 4 and 5):
+`DATA_PRODUCT_ACTIVITY_COMPLETED` default (see Examples 1 and 2):
 
 | Event | Use cases |
 |---|---|
@@ -189,103 +189,13 @@ No handler for the DevOps 2.0 events is packaged in `application.yml`. Use the m
 
 ## Examples
 
-Below are comprehensive examples of event handler configurations for different scenarios:
+The examples are grouped by notification API version. Use the V2 examples for new installations (notification service
+`apiVersion: v2`); the V1 examples apply to installations that still consume legacy events. To choose between one
+Blindata tenant and one tenant per environment, see [Deployment Strategies](../deployment-strategies.md).
 
-### Example 1: Basic Data Product Lifecycle Management
+### V2 examples
 
-This configuration handles the complete lifecycle of a data product:
-
-```yaml
-blindata:
-  eventHandlers: |
-    [
-      {
-        "eventType": "DATA_PRODUCT_VERSION_CREATED",
-        "filter":"",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD",     
-          "DATA_PRODUCT_VERSION_UPLOAD",
-          "QUALITY_UPLOAD",
-          "PROBES_UPLOAD",
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
-        "activeUseCases": [
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      }
-    ]
-```
-
-### Example 2: Environment-Specific Deployment Strategy
-
-This configuration employs a staged deployment strategy. Initially, basic data product information is uploaded upon the
-creation of a version. Full details, however, are uploaded only after successful deployment. In this scenario, there are
-two Blindata tenants: one for storing metadata from the development environment and another for the production
-environment.
-
-The configuration first uploads basic data product information when a version is created. Subsequently, it uploads
-additional metadata, such as stages and policies, once activities are completed in the development environment. Finally,
-it uploads comprehensive data product information, including ports and assets, when activities are completed in the
-production environment.
-
-**Note:** This configuration is intended for the production tenant. A separate observer with a distinct configuration
-should be set up for the development tenant.
-
-```yaml
-blindata:
-  eventHandlers: |
-    [
-      {
-        "eventType": "DATA_PRODUCT_VERSION_CREATED",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
-        "filter": "#root['afterState']['activity']['stage'] == 'dev'",
-        "activeUseCases": [
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
-        "filter": "#root['afterState']['activity']['stage'] == 'prod'",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD",
-          "DATA_PRODUCT_VERSION_UPLOAD",
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-          ]
-      }
-    ]
-```
-
-### Example 3: Marketplace Integration
-
-This configuration handles marketplace access request results:
-
-```yaml
-blindata:
-  eventHandlers: |
-    [
-      {
-        "eventType": "MARKETPLACE_EXECUTOR_RESULT_RECEIVED",
-        "filter": "#root['afterState']['type'] == 'ACCESS_REQUEST_RESULT'",
-        "activeUseCases": [
-          "MARKETPLACE_ACCESS_REQUEST_PORTS_UPDATE"
-        ]
-      }
-    ]
-```
-
-### Example 4: V2 Events (Notification and Registry apiVersion v2)
+#### Example 1: Basic data product lifecycle (V2)
 
 This configuration uses V2 event types. It applies when both notification service and registry are configured with `apiVersion: v2` (see [ODM Platform configuration](odm-platform-configurations.md)). V2 events are consumed on `/api/v2/up/observer/notifications`.
 
@@ -345,29 +255,105 @@ blindata:
 The last two handlers react to the DevOps 2.0 activity outcomes. They need the Registry client with `active: true` and
 `apiVersion: v2` (see [DevOps 2.0 events](#devops-20-events)).
 
-### Example 5: DevOps 2.0 environment-specific
+#### Example 2: Environment-specific, single tenant (DevOps 2.0)
 
-The DevOps 2.0 counterpart of Example 2. Activities of the `dev` stage upload stages and policy results. Activities of
-the `prod` stage run the full upload: on success, everything including the stage; on failure, everything except stages
-(`STAGES_UPLOAD` is not supported on `ACTIVITY_FAILED`).
+One Blindata tenant holds the version currently deployed in production. Activities of the other stages (`dev` in this
+example) only add their stage to the data product; they run after the data product reaches production at least once,
+because `STAGES_UPLOAD` skips a data product that is not in Blindata yet (warning `[#14]`). A successful `prod` activity
+runs the full upload, so the catalog moves to the new version only when it is deployed in production.
+
+A failed activity changes nothing in the catalog: the data product keeps the version that is deployed. Add an
+`ACTIVITY_FAILED` handler with `POLICIES_UPLOAD` only if you want the policy results of the failed version on the data
+product.
+
+```yaml
+blindata:
+  eventHandlers:
+    - eventType: ACTIVITY_SUCCEEDED
+      filter: "#root['eventContent']['activity']['name'] == 'dev'"
+      activeUseCases:
+        - STAGES_UPLOAD
+    - eventType: ACTIVITY_SUCCEEDED
+      filter: "#root['eventContent']['activity']['name'] == 'prod'"
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+        - DATA_PRODUCT_VERSION_UPLOAD
+        - QUALITY_UPLOAD
+        - PROBES_UPLOAD
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
+    - eventType: DATA_PRODUCT_DELETED
+      activeUseCases:
+        - DATA_PRODUCT_REMOVAL
+```
+
+The activity name is the DevOps 2.0 activity, which is the `lifecycleInfo` key of the stage (`dev`, `prod`, ...).
+
+#### Example 3: Environment-specific, one tenant per environment (DevOps 2.0)
+
+One ODM platform, one Blindata tenant per environment, one observer instance per tenant. Each tenant holds only the
+version currently deployed in its environment. The instances differ only in the tenant, the observer name, the base URL
+and the activity name in the filter. This is the configuration of the `prod` instance; the `dev` instance is the same
+with `dev` in place of `prod`.
+
+```yaml
+server:
+  baseUrl: http://blindata-observer-prod:9002
+
+blindata:
+  tenantUUID: <prod tenant uuid>
+  eventHandlers:
+    - eventType: ACTIVITY_SUCCEEDED
+      filter: "#root['eventContent']['activity']['name'] == 'prod'"
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+        - DATA_PRODUCT_VERSION_UPLOAD
+        - QUALITY_UPLOAD
+        - PROBES_UPLOAD
+        - STAGES_UPLOAD
+        - POLICIES_UPLOAD
+    - eventType: DATA_PRODUCT_DELETED
+      activeUseCases:
+        - DATA_PRODUCT_REMOVAL
+    - eventType: POLICY_CREATED
+      activeUseCases:
+        - POLICIES_ALIGN
+    - eventType: POLICY_UPDATED
+      activeUseCases:
+        - POLICIES_ALIGN
+    - eventType: POLICY_DELETED
+      activeUseCases:
+        - POLICIES_ALIGN
+
+odm:
+  productPlane:
+    notificationService:
+      subscribeWithName: BLINDATA-PROD
+      apiVersion: v2
+    registryService:
+      active: true
+      apiVersion: v2
+```
+
+Keeping the tenants aligned (unique observer names, identical extraction settings, a single validator owner, reference
+data in every tenant) is described in
+[Deployment Strategies](../deployment-strategies.md#keeping-the-tenants-aligned).
+
+### V1 examples (legacy)
+
+#### Example 4: Basic data product lifecycle (V1)
+
+This configuration handles the complete lifecycle of a data product:
 
 ```yaml
 blindata:
   eventHandlers: |
     [
       {
-        "eventType": "ACTIVITY_SUCCEEDED",
-        "filter": "#root['eventContent']['activity']['name'] == 'dev'",
+        "eventType": "DATA_PRODUCT_VERSION_CREATED",
+        "filter":"",
         "activeUseCases": [
-          "STAGES_UPLOAD",
-          "POLICIES_UPLOAD"
-        ]
-      },
-      {
-        "eventType": "ACTIVITY_SUCCEEDED",
-        "filter": "#root['eventContent']['activity']['name'] == 'prod'",
-        "activeUseCases": [
-          "DATA_PRODUCT_UPLOAD",
+          "DATA_PRODUCT_UPLOAD",     
           "DATA_PRODUCT_VERSION_UPLOAD",
           "QUALITY_UPLOAD",
           "PROBES_UPLOAD",
@@ -376,21 +362,74 @@ blindata:
         ]
       },
       {
-        "eventType": "ACTIVITY_FAILED",
-        "filter": "#root['eventContent']['activity']['name'] == 'dev'",
+        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
         "activeUseCases": [
+          "STAGES_UPLOAD",
+          "POLICIES_UPLOAD"
+        ]
+      }
+    ]
+```
+
+#### Example 5: Environment-specific deployment strategy (V1)
+
+This configuration employs a staged deployment strategy. Initially, basic data product information is uploaded upon the
+creation of a version. Full details, however, are uploaded only after successful deployment. In this scenario, there are
+two Blindata tenants: one for storing metadata from the development environment and another for the production
+environment.
+
+The configuration first uploads basic data product information when a version is created. Subsequently, it uploads
+additional metadata, such as stages and policies, once activities are completed in the development environment. Finally,
+it uploads comprehensive data product information, including ports and assets, when activities are completed in the
+production environment.
+
+**Note:** This configuration is intended for the production tenant. For one Blindata tenant per environment, see
+[Deployment Strategies](../deployment-strategies.md#c-multiple-environments-one-tenant-per-environment).
+
+```yaml
+blindata:
+  eventHandlers: |
+    [
+      {
+        "eventType": "DATA_PRODUCT_VERSION_CREATED",
+        "activeUseCases": [
+          "DATA_PRODUCT_UPLOAD"
+        ]
+      },
+      {
+        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
+        "filter": "#root['afterState']['activity']['stage'] == 'dev'",
+        "activeUseCases": [
+          "STAGES_UPLOAD",
           "POLICIES_UPLOAD"
         ]
       },
       {
-        "eventType": "ACTIVITY_FAILED",
-        "filter": "#root['eventContent']['activity']['name'] == 'prod'",
+        "eventType": "DATA_PRODUCT_ACTIVITY_COMPLETED",
+        "filter": "#root['afterState']['activity']['stage'] == 'prod'",
         "activeUseCases": [
           "DATA_PRODUCT_UPLOAD",
           "DATA_PRODUCT_VERSION_UPLOAD",
-          "QUALITY_UPLOAD",
-          "PROBES_UPLOAD",
+          "STAGES_UPLOAD",
           "POLICIES_UPLOAD"
+          ]
+      }
+    ]
+```
+
+#### Example 6: Marketplace integration (V1 only)
+
+This configuration handles marketplace access request results:
+
+```yaml
+blindata:
+  eventHandlers: |
+    [
+      {
+        "eventType": "MARKETPLACE_EXECUTOR_RESULT_RECEIVED",
+        "filter": "#root['afterState']['type'] == 'ACCESS_REQUEST_RESULT'",
+        "activeUseCases": [
+          "MARKETPLACE_ACCESS_REQUEST_PORTS_UPDATE"
         ]
       }
     ]

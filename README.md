@@ -117,6 +117,7 @@ The Docker Hub overview of this image is [`DOCKERHUB.md`](DOCKERHUB.md). It is p
 |        **Category**         | **Description**                                           |            **Links**            |
 |:---------------------------:|:----------------------------------------------------------|:-------------------------------:|
 |    ⚙️ **Configurations**    | Setup guides, environment variables, and advanced options | [ Guide](docs/configuration.md) |
+| 🏗️ **Deployment Strategies** | Single or multiple environments, one or several Blindata tenants | [ Guide](docs/deployment-strategies.md) |
 |  🗺️ **Metadata Mapping**   | Metadata mapping between ODM and Blindata platforms       |    [ Guide](docs/mapping.md)    |
 | ✅ **Descriptor Validation** | Data Product Descriptor validation rules                  |  [ Guide](docs/validation.md)   |
 
@@ -129,6 +130,7 @@ The Docker Hub overview of this image is [`DOCKERHUB.md`](DOCKERHUB.md). It is p
 - [Event Handling](docs/configuration/event-handling.md) - Configure event processing
 - [ODM Platform Configurations](docs/configuration/odm-platform-configurations.md) - Open Data Mesh settings
 - [Validator Configuration](docs/configuration/validator.md) - Data validation setup
+- [Deployment Strategies](docs/deployment-strategies.md) - Environments, tenants and observer instances
 
 </details>
 
