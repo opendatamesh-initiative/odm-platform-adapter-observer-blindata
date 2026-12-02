@@ -26,7 +26,7 @@
               "type": "library",
               "metric": "nullValues",
               "unit": "rows",
-              "mustBe": "0.0"
+              "mustBe": 0.0
             },
             "physicalBinding": {
               "schema": "public",
@@ -58,7 +58,7 @@
               "type": "library",
               "metric": "rowCount",
               "unit": "rows",
-              "mustBeGreaterThan": "0.0"
+              "mustBeGreaterThan": 0.0
             },
             "physicalBinding": {
               "schema": "public",
@@ -89,7 +89,7 @@
               "type": "sql",
               "query": "SELECT COUNT(*) AS metric FROM {object} WHERE status = 'ACTIVE'",
               "unit": "rows",
-              "mustBeGreaterOrEqualTo": "0.0"
+              "mustBeGreaterOrEqualTo": 0.0
             },
             "physicalBinding": {
               "schema": "public",

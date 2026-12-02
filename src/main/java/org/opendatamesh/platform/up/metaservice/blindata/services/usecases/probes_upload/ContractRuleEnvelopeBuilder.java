@@ -113,6 +113,11 @@ public final class ContractRuleEnvelopeBuilder {
                 .orElse(null);
     }
 
+    /**
+     * Turns the stored {@code _contract.bounds} text back into the JSON value the agent compares against: a number for
+     * single-value operators ({@code "0.0"} → {@code 0.0}), an array for {@code mustBeBetween} / {@code mustNotBeBetween}.
+     * Text that is neither is kept as is.
+     */
     private static Object parseBounds(String bounds) {
         if (!StringUtils.hasText(bounds)) {
             return bounds;
@@ -127,6 +132,16 @@ public final class ContractRuleEnvelopeBuilder {
             } catch (JsonProcessingException ignored) {
                 // fall through to raw string
             }
+            return bounds;
+        }
+        try {
+            // Same Jackson number types as the array branch: "0.0" → Double, "1" → Integer
+            JsonNode node = MAPPER.readTree(trimmed);
+            if (node != null && node.isNumber()) {
+                return MAPPER.convertValue(node, Number.class);
+            }
+        } catch (JsonProcessingException ignored) {
+            // fall through to raw string
         }
         return bounds;
     }
