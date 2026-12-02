@@ -17,6 +17,7 @@ events.
 - [B. Multiple environments, single tenant](#b-multiple-environments-single-tenant)
 - [C. Multiple environments, one tenant per environment](#c-multiple-environments-one-tenant-per-environment)
 - [D. One ODM platform per environment](#d-one-odm-platform-per-environment)
+- [Descriptor-only data products next to DevOps data products](#descriptor-only-data-products-next-to-devops-data-products)
 - [Moving from V1 to V2](#moving-from-v1-to-v2)
 
 ## Building blocks
@@ -344,6 +345,111 @@ aligned, as in [Keeping the tenants aligned](#keeping-the-tenants-aligned).
 
 Feeding several ODM platforms into a single tenant is not recommended: data products with the same
 `fullyQualifiedName` in two platforms overwrite each other, and the catalog shows whichever was uploaded last.
+
+## Descriptor-only data products next to DevOps data products
+
+Some installations have two kinds of data products in the same tenants:
+
+- **DevOps data products** own their code and resources. A version is built, provisioned and promoted through DevOps
+  2.0 activities, and the catalog follows the deployments as in strategies B and C.
+- **Descriptor-only data products** put a data contract and documentation on tables or views that already exist and
+  that other teams build and run. They have no build, no provisioning and no DevOps activity: the descriptor (ports,
+  schema, quality rules, semantic links) is the whole data product, often filled in from the existing schema with
+  reverse provisioning.
+
+A descriptor-only data product never produces an `ACTIVITY_SUCCEEDED`, so with B or C alone it would never reach the
+catalog. For it, **publishing the version is the deployment**: once the version is published (created and approved), it
+goes to every tenant.
+
+### Marking the data products
+
+The descriptor says which kind it is, with a custom property that the blueprint or the template of descriptor-only data
+products always sets, so users never type it:
+
+```yaml
+info:
+  x-descriptorOnly: true
+```
+
+DevOps data products leave it out, or set it to `false`.
+
+### Configuration
+
+Keep the handlers of strategy B or C as they are, and add one handler on `DATA_PRODUCT_VERSION_PUBLISHED` filtered on
+the property. The same handler goes in every observer instance:
+
+```yaml
+blindata:
+  eventHandlers:
+    - eventType: DATA_PRODUCT_VERSION_PUBLISHED
+      filter: "#root['eventContent']['dataProductVersion']['content']['x-descriptorOnly']?.toString() == 'true' or #root['eventContent']['dataProductVersion']['content']['info']?.get('x-descriptorOnly')?.toString() == 'true'"
+      activeUseCases:
+        - DATA_PRODUCT_UPLOAD
+        - DATA_PRODUCT_VERSION_UPLOAD
+        - QUALITY_UPLOAD
+        - PROBES_UPLOAD
+        - POLICIES_UPLOAD
+    # ... the ACTIVITY_SUCCEEDED, ACTIVITY_FAILED, DATA_PRODUCT_DELETED and POLICY_* handlers of strategy B or C
+```
+
+- **How the filter works.** `DATA_PRODUCT_VERSION_PUBLISHED` carries the whole descriptor in
+  `eventContent.dataProductVersion.content`. The filter accepts the property at the descriptor root or in `info`, as a
+  boolean or as the string `"true"`. When the property or `info` is missing, the expression gives `false`; a filter that
+  fails to evaluate also counts as not subscribed. Either way, DevOps data products are never picked up here.
+- **The two paths never overlap.** A DevOps data product has no property, so it reaches the catalog only through its
+  activities. A descriptor-only data product has no activity, so it reaches the catalog only at publication.
+- **No `STAGES_UPLOAD`.** On publication it would upload the `lifecycleInfo` keys without a version. A descriptor-only
+  data product has no stages, so the catalog shows none.
+- **The gate is the publication.** No activity means no activity-based policy (for example "prod only after dev").
+  Policies evaluated on version creation still apply: a blocking failure stops the publication, and nothing reaches
+  any tenant.
+- **Probes need a connection in every tenant.** `PROBES_UPLOAD` uses the connection named in the port property (see
+  [Reference data in every tenant](#reference-data-in-every-tenant)). Create it with the same name in each tenant, or
+  give each instance its own `probesUpload.connectionNamePropertyKey` and set every key in the descriptor.
+
+```mermaid
+flowchart LR
+  subgraph DevOps["DevOps data product"]
+    D1["Publish version"] --> D2["dev activity"] --> D3["prod activity"]
+  end
+  subgraph Contract["Descriptor-only data product"]
+    C1["Publish version<br/>x-descriptorOnly: true"]
+  end
+  D2 -->|"ACTIVITY_SUCCEEDED dev"| OD["Observer dev"]
+  D3 -->|"ACTIVITY_SUCCEEDED prod"| OP["Observer prod"]
+  C1 -->|"VERSION_PUBLISHED"| OD
+  C1 -->|"VERSION_PUBLISHED"| OP
+  D1 -. "VERSION_PUBLISHED, no property: skipped" .-> OP
+  OD --> TD["Blindata dev tenant"]
+  OP --> TP["Blindata prod tenant"]
+```
+
+The diagram shows strategy C. With strategy B there is one observer and one tenant, and the same handler.
+
+### Several data products on the same system
+
+Descriptor-only data products are often defined on tables of a system that is also crawled, and several of them can
+use the same system (for example one per view of the same warehouse). The upload handles this:
+
+- **The system is matched by name** and created only if missing. An existing system is not overwritten: only an empty
+  description or technology is filled in, and additional properties are merged.
+- **Tables are matched by system, schema and name**, and updated or created. Each port replaces only its own list of
+  tables.
+- **With `assetsCleanup: true`**, a table is deleted only if it left the port and no other data product port still
+  links it. A field is deleted only if its table belongs to at most one data product.
+
+So one upload never removes another data product's table. Two things to check:
+
+- **Use the crawled system's name.** `promises.platform`, through `systemNameRegex` and `systemTechnologyRegex`, must
+  give exactly the name and technology of the system the connector crawls, and the schema must match the crawled one.
+  Otherwise the upload creates a second system with duplicate tables (see
+  [Promises.Platform](mapping.md#promisesplatform)).
+- **Cleanup also deletes crawled tables.** With `assetsCleanup: true`, a table removed from a descriptor-only data
+  product, and linked to no other data product, is deleted from the catalog even though the connector also crawls it.
+  The next crawl brings it back, without the metadata added by hand. Keep `assetsCleanup: false` if that matters.
+
+A table used by two data products is one shared object: the last upload wins on description and additional
+properties, and its fields are not deleted while it is shared.
 
 ## Moving from V1 to V2
 
