@@ -8,7 +8,7 @@ server:
     include-message: always
 
 blindata:
-  systemNameRegex: ".*"
+  systemNameRegex: "(?<=:).+"
   systemTechnologyRegex: "[^:]*"
   dependsOnSystemNameRegex: "blindata:systems:(.+)"
   enableAsync: false
