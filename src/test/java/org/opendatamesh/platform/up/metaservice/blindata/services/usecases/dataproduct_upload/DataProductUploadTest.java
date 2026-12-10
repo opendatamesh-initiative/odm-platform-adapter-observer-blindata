@@ -19,7 +19,10 @@ import org.opendatamesh.platform.up.metaservice.blindata.services.usecases.excep
 import org.opendatamesh.platform.up.metaservice.blindata.services.usecases.exceptions.UseCaseLoggerContext;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
@@ -695,7 +698,8 @@ public class DataProductUploadTest {
         state.getDataProductInfo().getTeam().getMembers().add(member("John.Doe@Company.com", "owner"));
         DataProductUploadBlindataOutboundPort port = newPort(state);
         run(state, port);
-        // the member entry (role "owner" matched by name) replaces the implicit owner: one responsibility for John
+        // the member entry (role "owner" matched by name to the defaultRoleUuid role) replaces the implicit owner:
+        // one responsibility for John
         assertThat(createdKeys(port)).containsExactlyInAnyOrder(
                 "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
         verify(port, never()).findDataProductRole("owner-role-uuid");
@@ -817,6 +821,255 @@ public class DataProductUploadTest {
         verify(port, never()).createDataProductResponsibility(any(), any(), any(), any(), any());
         verify(port, never()).updateDataProductResponsibility(any());
         assertThat(warnings()).isEmpty();
+    }
+
+    private List<String> infos() {
+        ArgumentCaptor<String> info = ArgumentCaptor.forClass(String.class);
+        verify(mockLogger, atLeast(0)).info(info.capture());
+        return info.getAllValues();
+    }
+
+    private static CreatedResponsibility createdFor(List<CreatedResponsibility> created, String key) {
+        return created.stream().filter(c -> c.key().equals(key)).findFirst().orElseThrow();
+    }
+
+    /**
+     * The owner as written by the CLI template and the blueprints: a member with role "owner", default empty
+     * roleMapping, and no stewardship role named "owner" on Blindata.
+     */
+    private DataProductUploadInitialState ownerListedWithRole(String role) throws IOException {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        state.getStewardshipRoles().removeIf(r -> r.getUuid().equals("owner-role-uuid"));
+        TeamMember owner = member("john.doe@company.com", role);
+        owner.setDateIn("2026-02-01");
+        state.getDataProductInfo().getTeam().getMembers().add(0, owner);
+        return state;
+    }
+
+    @Test
+    public void testOwnerMemberWithUnresolvedRoleFallsBackToDefaultRole() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+
+        List<CreatedResponsibility> created = createdResponsibilities(port);
+        assertThat(created).extracting(CreatedResponsibility::key).containsExactlyInAnyOrder(
+                "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        // the member entry's dates, not the implicit owner (no dates)
+        assertThat(createdFor(created, "john-uuid/owner-role-uuid").startDate).isEqualTo(day("2026-02-01"));
+        assertThat(warnings()).isEmpty();
+        assertThat(infos()).anySatisfy(i -> assertThat(i).contains("john.doe@company.com").contains("default owner role is assigned instead"));
+    }
+
+    @Test
+    public void testOwnerMemberWithUnresolvedRoleDoesNotWarnInDryRun() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, new DataProductUploadBlindataOutboundPortDryRunImpl(port));
+        verify(port, never()).createDataProductResponsibility(any(), any(), any(), any(), any());
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testOwnerMemberWithoutRoleFallsBackToDefaultRole() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole(null);
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        List<CreatedResponsibility> created = createdResponsibilities(port);
+        assertThat(created).extracting(CreatedResponsibility::key).containsExactlyInAnyOrder(
+                "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(createdFor(created, "john-uuid/owner-role-uuid").startDate).isEqualTo(day("2026-02-01"));
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testOwnerMemberWithMappedRoleNotFoundFallsBackToDefaultRole() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        state.getRoleMapping().put("owner", "missing-role-uuid");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        assertThat(createdKeys(port)).containsExactlyInAnyOrder(
+                "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testOwnerMemberWithRoleNotApplicableToDataProductsFallsBackToDefaultRole() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("technical owner");
+        state.getDataProductInfo().getTeam().getMembers().remove(2); // alex, same role
+        state.getStewardshipRoles().removeIf(r -> r.getUuid().equals("tech-role-uuid"));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        assertThat(createdKeys(port)).containsExactlyInAnyOrder("john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testOwnerMemberWithAnotherRoleKeepsImplicitOwner() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("Data Steward");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        List<CreatedResponsibility> created = createdResponsibilities(port);
+        assertThat(created).extracting(CreatedResponsibility::key).containsExactlyInAnyOrder(
+                "john-uuid/steward-role-uuid",     // member entry, with its dateIn
+                "john-uuid/owner-role-uuid",       // implicit owner, no dates
+                "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(createdFor(created, "john-uuid/steward-role-uuid").startDate).isEqualTo(day("2026-02-01"));
+        assertThat(createdFor(created, "john-uuid/owner-role-uuid").startDate).isNotEqualTo(day("2026-02-01"));
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testOwnerMemberWithAnotherRoleAndAFallbackEntryHasNoImplicitOwner() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("Data Steward");
+        TeamMember ownerAgain = member("john.doe@company.com", "owner");
+        ownerAgain.setDateIn("2026-03-01");
+        state.getDataProductInfo().getTeam().getMembers().add(ownerAgain);
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        List<CreatedResponsibility> created = createdResponsibilities(port);
+        assertThat(created).extracting(CreatedResponsibility::key).containsExactlyInAnyOrder(
+                "john-uuid/steward-role-uuid", "john-uuid/owner-role-uuid",
+                "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(createdFor(created, "john-uuid/owner-role-uuid").startDate).isEqualTo(day("2026-03-01"));
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testOwnerFallbackDoesNotApplyToOtherMembersWithTheSameRole() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("product owner");
+        // non-owner members with the same unresolved role, after the owner entry has filled the role cache
+        state.getDataProductInfo().getTeam().getMembers().get(2).setRole("product owner");
+        state.getDataProductInfo().getTeam().getMembers().add(member("jane.smith@company.com", "Product Owner"));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        assertThat(createdKeys(port)).containsExactlyInAnyOrder("john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid");
+        assertThat(warnings()).hasSize(2).allSatisfy(w -> assertThat(w).contains("[#209]"));
+        assertThat(warnings()).anySatisfy(w -> assertThat(w).contains("alex.brown@company.com"));
+        assertThat(warnings()).anySatisfy(w -> assertThat(w).contains("jane.smith@company.com"));
+        // one role lookup for "product owner": the cache holds the unresolved result, not the owner fallback
+        verify(port, times(1)).findStewardshipRolesByName("product owner");
+    }
+
+    @Test
+    public void testOwnerFallbackWithDateOutClosesTheOwnerResponsibility() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        state.getDataProductInfo().getTeam().getMembers().get(0).setDateOut("2026-06-30");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(5L, "john-uuid", "owner-role-uuid", "2025-01-01", null))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        ArgumentCaptor<BDStewardshipResponsibilityRes> updated = ArgumentCaptor.forClass(BDStewardshipResponsibilityRes.class);
+        verify(port, times(1)).updateDataProductResponsibility(updated.capture());
+        assertThat(updated.getValue().getSequenceId()).isEqualTo(5L);
+        assertThat(updated.getValue().getEndDate()).isEqualTo(day("2026-06-30"));
+        // no implicit owner responsibility to reopen it
+        assertThat(createdKeys(port)).doesNotContain("john-uuid/owner-role-uuid");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testOwnerFallbackWithDefaultRoleMissingWarns77Once() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        state.setDataProductRole(null);
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        assertThat(createdKeys(port)).containsExactlyInAnyOrder("jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(warnings()).hasSize(1).allSatisfy(w -> assertThat(w).contains("[#77]"));
+    }
+
+    @Test
+    public void testOwnerMemberUnknownUserWarns76Once() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        state.getUsers().removeIf(u -> u.getUuid().equals("john-uuid"));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        assertThat(createdKeys(port)).containsExactlyInAnyOrder("jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(warnings()).hasSize(1).allSatisfy(w -> assertThat(w).contains("[#76]").contains("john.doe@company.com"));
+    }
+
+    @Test
+    public void testOwnerMemberWithInvalidDateKeepsImplicitOwner() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        state.getDataProductInfo().getTeam().getMembers().get(0).setDateIn("01/02/2026");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        assertThat(createdKeys(port)).containsExactlyInAnyOrder(
+                "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(warnings()).hasSize(1).allSatisfy(w -> assertThat(w).contains("[#210]"));
+    }
+
+    // dateIn / dateOut time zone
+
+    private void run(DataProductUploadInitialState initialState, DataProductUploadBlindataOutboundPort port, Clock clock) throws UseCaseExecutionException {
+        new DataProductUpload(new DataProductUploadOdmOutboundPortMock(initialState), port, clock).execute();
+    }
+
+    private static Date dayIn(String isoDate, String zone) {
+        return Date.from(LocalDate.parse(isoDate).atStartOfDay(ZoneId.of(zone)).toInstant());
+    }
+
+    @Test
+    public void testDatesAreStartOfDayInTheConfiguredTimeZone() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        state.setTimeZone("America/New_York");
+        TeamMember alex = state.getDataProductInfo().getTeam().getMembers().get(1);
+        alex.setDateIn("2026-01-01");
+        alex.setDateOut("2999-12-31");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port);
+        CreatedResponsibility created = createdFor(createdResponsibilities(port), "alex-uuid/tech-role-uuid");
+        assertThat(created.startDate).isEqualTo(dayIn("2026-01-01", "America/New_York")).isNotEqualTo(day("2026-01-01"));
+        assertThat(created.endDate).isEqualTo(dayIn("2999-12-31", "America/New_York"));
+        assertThat(created.startDate.toInstant()).isEqualTo(Instant.parse("2026-01-01T05:00:00Z"));
+    }
+
+    @Test
+    public void testDatesUseTheJvmZoneWhenNoTimeZoneIsConfigured() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        state.getDataProductInfo().getTeam().getMembers().get(1).setDateIn("2026-01-01");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        doReturn(null).when(port).getTimeZone();
+        run(state, port);
+        CreatedResponsibility created = createdFor(createdResponsibilities(port), "alex-uuid/tech-role-uuid");
+        assertThat(created.startDate).isEqualTo(Date.from(LocalDate.parse("2026-01-01").atStartOfDay(ZoneId.systemDefault()).toInstant()));
+    }
+
+    @Test
+    public void testDateOutIsExclusiveInTheConfiguredTimeZone() throws Exception {
+        // 2026-06-30 02:00 UTC is still 2026-06-29 in New York: a dateOut of 2026-06-30 has not been reached there
+        Clock clock = Clock.fixed(Instant.parse("2026-06-30T02:00:00Z"), ZoneOffset.UTC);
+
+        DataProductUploadInitialState newYork = load("initial_state_17.json");
+        newYork.setTimeZone("America/New_York");
+        newYork.getDataProductInfo().getTeam().getMembers().get(1).setDateOut("2026-06-30");
+        DataProductUploadBlindataOutboundPort newYorkPort = newPort(newYork);
+        run(newYork, newYorkPort, clock);
+        CreatedResponsibility created = createdFor(createdResponsibilities(newYorkPort), "alex-uuid/tech-role-uuid");
+        assertThat(created.endDate).isEqualTo(dayIn("2026-06-30", "America/New_York"));
+
+        // in UTC the member left at 2026-06-30 00:00: nothing to assign
+        DataProductUploadInitialState utc = load("initial_state_17.json");
+        utc.setTimeZone("UTC");
+        utc.getDataProductInfo().getTeam().getMembers().get(1).setDateOut("2026-06-30");
+        DataProductUploadBlindataOutboundPort utcPort = newPort(utc);
+        run(utc, utcPort, clock);
+        assertThat(createdKeys(utcPort)).doesNotContain("alex-uuid/tech-role-uuid");
+    }
+
+    @Test
+    public void testDateOutClosesActiveResponsibilityAtStartOfDayInTheConfiguredTimeZone() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-06-29T12:00:00Z"), ZoneOffset.UTC);
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        state.setTimeZone("Europe/Rome");
+        state.getDataProductInfo().getTeam().getMembers().get(1).setDateOut("2026-06-30");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2025-01-01", null))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, clock);
+        ArgumentCaptor<BDStewardshipResponsibilityRes> updated = ArgumentCaptor.forClass(BDStewardshipResponsibilityRes.class);
+        verify(port, times(1)).updateDataProductResponsibility(updated.capture());
+        assertThat(updated.getValue().getEndDate().toInstant()).isEqualTo(Instant.parse("2026-06-29T22:00:00Z"));
     }
 
     @Test

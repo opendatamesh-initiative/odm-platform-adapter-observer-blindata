@@ -116,6 +116,8 @@ When the Blindata policy validator evaluates a data product, it logs warning mes
 
 - `[#76]` is emitted for `info.owner.id` and for every `info.team.members[].username` that is not a Blindata user.
 - `[#77]` concerns the owner only (the `blindata.roleUuid` role). Team member roles that cannot be resolved give `[#209]`.
+- The owner listed in `info.team.members` never gets `[#208]` or `[#209]`: an entry of the owner with no role or an
+  unresolved role falls back to the `blindata.roleUuid` role (info log).
 - `[#207]`: `info.team.id` is looked up as a Blindata team code (`GET /api/v1/teams/{code}`). The data product keeps the
   team it had (on update, the stored team), and domain team inheritance still applies.
 - `[#209]`: the last placeholder says why: the role has no `blindata.dataProducts.roleMapping` entry and no stewardship

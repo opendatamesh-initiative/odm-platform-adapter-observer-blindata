@@ -28,6 +28,7 @@ public class DataProductUploadInitialState {
     private List<BDStewardshipResponsibilityRes> responsibilities;
     private Map<String, String> roleMapping;
     private Boolean roleMatchByName;
+    private String timeZone;
 
     public DataProductUploadInitialState() {
     }
@@ -70,6 +71,14 @@ public class DataProductUploadInitialState {
 
     public void setRoleMapping(Map<String, String> roleMapping) {
         this.roleMapping = roleMapping;
+    }
+
+    public String getTimeZone() {
+        return timeZone;
+    }
+
+    public void setTimeZone(String timeZone) {
+        this.timeZone = timeZone;
     }
 
     public Boolean getRoleMatchByName() {

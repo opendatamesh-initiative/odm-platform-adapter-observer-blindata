@@ -165,8 +165,8 @@ assign stewardship responsibilities to data products based on the specified role
 
 #### Team member roles (DPDS 1.1)
 
-A DPDS 1.1.0 descriptor can list the data product team in `info.team.members[]`, each with a free-text `role`. The
-owner keeps the `roleUuid` role above; the members' roles are resolved with:
+A DPDS 1.1.0 descriptor can list the data product team in `info.team.members[]`, each with a free-text `role` and
+optional `dateIn` / `dateOut` days. The owner keeps the `roleUuid` role above; the members' roles are resolved with:
 
 ```yaml
 blindata:
@@ -176,6 +176,7 @@ blindata:
       "data steward": "data-steward-role-uuid"
       "technical owner": "technical-owner-role-uuid"
     roleMatchByName: true              # Default: true
+    timeZone: "Europe/Rome"            # zone of dateIn / dateOut. Default: "" (JVM default zone)
 ```
 
 - `roleMapping` is checked first. Keys are compared ignoring case and every character other than letters, digits, `-`
@@ -184,6 +185,14 @@ blindata:
 - When no key matches and `roleMatchByName` is `true`, the observer uses the stewardship role whose name equals the
   descriptor role, ignoring case, preferring a role that can be assigned to data products.
 - A role that is still unresolved produces `[#209]` and that member gets no responsibility.
+- The owner (`info.owner.id`) listed in the members is the exception: when its entry has no role or a role that does
+  not resolve (for example `owner` with the default empty `roleMapping` and no stewardship role named `owner`), it gets
+  the `roleUuid` role with that entry's dates, logged at info level, with no `[#208]` / `[#209]`.
+- `timeZone` is a Java time zone id (`Europe/Rome`, `UTC`, `+01:00`). `dateIn` and `dateOut` are the start of that day
+  in this zone, and "today" is compared in this zone. `dateOut` is exclusive: it is the first day the member is no
+  longer on the team, so the responsibility ends at the start of `dateOut`. Empty or absent: the JVM default zone (set
+  it, or the container's `TZ`, to the zone the team works in). An invalid zone stops the observer at startup with
+  `Invalid blindata.dataProducts.timeZone`. Environment variable: `BLINDATA_DATAPRODUCTS_TIMEZONE`.
 - Environment variables: `BLINDATA_DATAPRODUCTS_ROLEMATCHBYNAME` and one
   `BLINDATA_DATAPRODUCTS_ROLEMAPPING_<KEY>` per role, e.g. `BLINDATA_DATAPRODUCTS_ROLEMAPPING_DATASTEWARD` for
   `data steward`. Or pass the map in `SPRING_APPLICATION_JSON`.
@@ -271,6 +280,7 @@ blindata:
 | `dataProducts.missingDomainBlocksPublication` | Boolean | `false`            | No       | When `domainTeamInheritance` is not `OFF`, a domain that cannot be found fails validation |
 | `dataProducts.roleMapping`               | Map     | `{}`                    | No       | Descriptor team member role → stewardship role UUID |
 | `dataProducts.roleMatchByName`           | Boolean | `true`                  | No       | Resolve an unmapped member role to the stewardship role with the same name |
+| `dataProducts.timeZone`                  | String  | `""` (JVM default zone) | No       | Time zone id of the team members' `dateIn` / `dateOut` (exclusive) days; invalid → startup fails |
 | `issueManagement.policies.active`        | Boolean | `true`                  | No       | Enable issue policies              |
 | `probesUpload.connectionNamePropertyKey` | String  | `x-blindataConnectionName` | No    | Port property key for probe connection name |
 
@@ -295,6 +305,7 @@ blindata:
     missingDomainBlocksPublication: false
     roleMapping: {}
     roleMatchByName: true
+    timeZone: ""                          # JVM default zone
 
   # Issue Management
   issueManagement:

@@ -8,6 +8,7 @@ import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.coll
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDStewardshipRoleRes;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDTeamRes;
 
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -84,6 +85,11 @@ class DataProductUploadBlindataOutboundPortDryRunImpl implements DataProductUplo
     @Override
     public boolean isRoleMatchByName() {
         return outboundPort.isRoleMatchByName();
+    }
+
+    @Override
+    public ZoneId getTimeZone() {
+        return outboundPort.getTimeZone();
     }
 
     @Override

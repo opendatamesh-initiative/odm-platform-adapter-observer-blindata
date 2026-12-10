@@ -8,6 +8,8 @@ import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.coll
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.product.BDDataProductDomainRes;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.product.BDDataProductRes;
 
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -115,6 +117,12 @@ public class DataProductUploadBlindataOutboundPortMock implements DataProductUpl
     @Override
     public boolean isRoleMatchByName() {
         return initialState.getRoleMatchByName() == null || initialState.getRoleMatchByName();
+    }
+
+    @Override
+    public ZoneId getTimeZone() {
+        // UTC unless the fixture sets one, so that the tests do not depend on the zone of the machine
+        return initialState.getTimeZone() == null ? ZoneOffset.UTC : ZoneId.of(initialState.getTimeZone());
     }
 
     @Override

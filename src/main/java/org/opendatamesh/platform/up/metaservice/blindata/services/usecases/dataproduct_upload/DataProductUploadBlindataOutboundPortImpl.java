@@ -13,6 +13,7 @@ import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.prod
 import org.opendatamesh.platform.up.metaservice.blindata.configurations.DomainTeamInheritanceMode;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.product.BDDataProductRes;
 
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +106,11 @@ class DataProductUploadBlindataOutboundPortImpl implements DataProductUploadBlin
     @Override
     public boolean isRoleMatchByName() {
         return responsibilitiesConfig.isRoleMatchByName();
+    }
+
+    @Override
+    public ZoneId getTimeZone() {
+        return responsibilitiesConfig.getZoneId();
     }
 
     @Override

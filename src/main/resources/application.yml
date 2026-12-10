@@ -19,6 +19,7 @@ blindata:
     missingDomainBlocksPublication: false
     roleMapping: {}
     roleMatchByName: true
+    timeZone: ""
   issueManagement:
     policies:
       active: true

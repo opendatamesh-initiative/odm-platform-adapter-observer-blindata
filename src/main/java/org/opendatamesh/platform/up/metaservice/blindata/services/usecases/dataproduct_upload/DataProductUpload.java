@@ -21,8 +21,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -46,10 +47,16 @@ class DataProductUpload implements UseCase {
 
     private final DataProductUploadOdmOutboundPort odmOutboundPort;
     private final DataProductUploadBlindataOutboundPort blindataOutboundPort;
+    private final Clock clock;
 
     DataProductUpload(DataProductUploadOdmOutboundPort odmOutboundPort, DataProductUploadBlindataOutboundPort blindataOutboundPort) {
+        this(odmOutboundPort, blindataOutboundPort, Clock.systemUTC());
+    }
+
+    DataProductUpload(DataProductUploadOdmOutboundPort odmOutboundPort, DataProductUploadBlindataOutboundPort blindataOutboundPort, Clock clock) {
         this.odmOutboundPort = odmOutboundPort;
         this.blindataOutboundPort = blindataOutboundPort;
+        this.clock = clock;
     }
 
     @Override
@@ -76,21 +83,32 @@ class DataProductUpload implements UseCase {
     }
 
     /**
-     * Assigns a stewardship responsibility on the data product to the owner (implicit member with the
-     * {@code defaultRoleUuid} role, unless listed in {@code info.team.members}) and to every team member.
+     * Assigns a stewardship responsibility on the data product to every team member and to the owner.
+     * <p>
+     * The owner is an implicit member with the {@code defaultRoleUuid} role and no dates, unless one of its entries in
+     * {@code info.team.members} ends up on that role. An owner entry whose role is missing or does not resolve falls
+     * back to the {@code defaultRoleUuid} role with the entry's dates; an owner entry with another role that resolves
+     * gets that role and the implicit owner responsibility as well.
+     * <p>
      * Add-only: responsibilities are created, and closed only on an explicit {@code dateOut}.
      */
     private void assignResponsibilitiesToDataProduct(BDDataProductRes blindataDataProduct) {
         Info info = odmOutboundPort.getDataProductInfo();
         List<TeamMember> members = teamMembers(info);
-        if (ownerIsTeamMember(info, members)) {
-            getUseCaseLogger().info(String.format("%s Data product: %s owner: %s is listed in the team members, its responsibility follows the team member role.", USE_CASE_PREFIX, info.getFullyQualifiedName(), info.getOwner().getId()));
+        String ownerId = ownerId(info);
+        Map<String, RoleResolution> resolvedRoles = new HashMap<>();
+        OwnerMembership ownerMembership = new OwnerMembership();
+        for (TeamMember member : members) {
+            OwnerMembership owner = isOwner(member, ownerId) ? ownerMembership : null;
+            withResponsibilityErrorHandling(() -> assignTeamMemberResponsibility(blindataDataProduct, member, owner, resolvedRoles));
+        }
+        if (ownerMembership.onDefaultRole) {
+            getUseCaseLogger().info(String.format("%s Data product: %s owner: %s is listed in the team members with the default owner role, no implicit owner responsibility.", USE_CASE_PREFIX, info.getFullyQualifiedName(), ownerId));
+        } else if (ownerMembership.userNotFound) {
+            // already reported as [#76] for its team member entry
+            getUseCaseLogger().info(String.format("%s Data product: %s owner: %s not found on Blindata, no implicit owner responsibility.", USE_CASE_PREFIX, info.getFullyQualifiedName(), ownerId));
         } else {
             withResponsibilityErrorHandling(() -> assignOwnerResponsibility(blindataDataProduct));
-        }
-        Map<String, RoleResolution> resolvedRoles = new HashMap<>();
-        for (TeamMember member : members) {
-            withResponsibilityErrorHandling(() -> assignTeamMemberResponsibility(blindataDataProduct, member, resolvedRoles));
         }
     }
 
@@ -109,22 +127,36 @@ class DataProductUpload implements UseCase {
             return;
         }
 
-        BDStewardshipRoleRes dataProductRole = blindataOutboundPort.findDataProductRole(blindataOutboundPort.getDefaultRoleUuid());
+        BDStewardshipRoleRes dataProductRole = findDefaultOwnerRole();
         if (dataProductRole == null) {
-            getUseCaseLogger().warn(String.format("[#77] %s Impossible to assign responsibility on data product: %s, role: %s not found on Blindata.", USE_CASE_PREFIX, odmOutboundPort.getDataProductInfo().getFullyQualifiedName(), blindataOutboundPort.getDefaultRoleUuid()));
             return;
         }
         reconcileResponsibility(blindataDataProduct, blindataUser.get(), dataProductRole, odmOutboundPort.getDataProductInfo().getOwner().getId(), null, null);
     }
 
-    private void assignTeamMemberResponsibility(BDDataProductRes blindataDataProduct, TeamMember member, Map<String, RoleResolution> resolvedRoles) {
+    /**
+     * The {@code defaultRoleUuid} role, or {@code null} after a {@code [#77]} warning when it is not found.
+     */
+    private BDStewardshipRoleRes findDefaultOwnerRole() {
+        BDStewardshipRoleRes dataProductRole = blindataOutboundPort.findDataProductRole(blindataOutboundPort.getDefaultRoleUuid());
+        if (dataProductRole == null) {
+            getUseCaseLogger().warn(String.format("[#77] %s Impossible to assign responsibility on data product: %s, role: %s not found on Blindata.", USE_CASE_PREFIX, odmOutboundPort.getDataProductInfo().getFullyQualifiedName(), blindataOutboundPort.getDefaultRoleUuid()));
+        }
+        return dataProductRole;
+    }
+
+    /**
+     * @param owner not {@code null} when the member is the data product owner: its role falls back to the default
+     *              owner role, and the outcome is recorded to decide on the implicit owner responsibility
+     */
+    private void assignTeamMemberResponsibility(BDDataProductRes blindataDataProduct, TeamMember member, OwnerMembership owner, Map<String, RoleResolution> resolvedRoles) {
         String fqn = odmOutboundPort.getDataProductInfo().getFullyQualifiedName();
         String username = member.getUsername();
         if (!StringUtils.hasText(username)) {
             getUseCaseLogger().warn(String.format("[#210] %s Impossible to assign responsibility on data product: %s, a team member has no username.", USE_CASE_PREFIX, fqn));
             return;
         }
-        if (!StringUtils.hasText(member.getRole())) {
+        if (!StringUtils.hasText(member.getRole()) && owner == null) {
             getUseCaseLogger().warn(String.format("[#208] %s Impossible to assign responsibility on data product: %s, team member: %s has no role.", USE_CASE_PREFIX, fqn, username));
             return;
         }
@@ -140,15 +172,54 @@ class DataProductUpload implements UseCase {
         Optional<BDShortUserRes> blindataUser = blindataOutboundPort.findUser(username);
         if (blindataUser.isEmpty()) {
             getUseCaseLogger().warn(String.format("[#76] %s Impossible to assign responsibility on data product: %s, user: %s not found on Blindata.", USE_CASE_PREFIX, fqn, username));
+            if (owner != null) {
+                owner.userNotFound = true;
+            }
             return;
         }
-        String role = member.getRole().trim();
+        BDStewardshipRoleRes role = owner != null
+                ? resolveOwnerMemberRole(username, member.getRole(), owner, resolvedRoles)
+                : resolveMemberRole(username, member.getRole().trim(), resolvedRoles);
+        if (role == null) {
+            return;
+        }
+        reconcileResponsibility(blindataDataProduct, blindataUser.get(), role, username, toDate(dateIn), toDate(dateOut));
+    }
+
+    /**
+     * The stewardship role of a member that is not the owner, or {@code null} after a {@code [#209]} warning.
+     */
+    private BDStewardshipRoleRes resolveMemberRole(String username, String role, Map<String, RoleResolution> resolvedRoles) {
         RoleResolution roleResolution = resolvedRoles.computeIfAbsent(role.toLowerCase(Locale.ROOT), k -> resolveStewardshipRole(role));
         if (roleResolution.role == null) {
-            getUseCaseLogger().warn(String.format("[#209] %s Impossible to assign responsibility on data product: %s to team member: %s, role: %s %s.", USE_CASE_PREFIX, fqn, username, role, roleResolution.reason));
-            return;
+            getUseCaseLogger().warn(String.format("[#209] %s Impossible to assign responsibility on data product: %s to team member: %s, role: %s %s.", USE_CASE_PREFIX, odmOutboundPort.getDataProductInfo().getFullyQualifiedName(), username, role, roleResolution.reason));
+            return null;
         }
-        reconcileResponsibility(blindataDataProduct, blindataUser.get(), roleResolution.role, username, toDate(dateIn), toDate(dateOut));
+        return roleResolution.role;
+    }
+
+    /**
+     * The stewardship role of an owner entry: its role when it resolves, otherwise the default owner role
+     * ({@code defaultRoleUuid}). The fallback is local to this entry: it is not stored in the role cache shared with
+     * the other members. Returns {@code null} after a {@code [#77]} warning when the default owner role is not found.
+     */
+    private BDStewardshipRoleRes resolveOwnerMemberRole(String username, String descriptorRole, OwnerMembership owner, Map<String, RoleResolution> resolvedRoles) {
+        String fqn = odmOutboundPort.getDataProductInfo().getFullyQualifiedName();
+        if (StringUtils.hasText(descriptorRole)) {
+            String role = descriptorRole.trim();
+            RoleResolution roleResolution = resolvedRoles.computeIfAbsent(role.toLowerCase(Locale.ROOT), k -> resolveStewardshipRole(role));
+            if (roleResolution.role != null) {
+                if (Objects.equals(roleResolution.role.getUuid(), blindataOutboundPort.getDefaultRoleUuid())) {
+                    owner.onDefaultRole = true;
+                }
+                return roleResolution.role;
+            }
+            getUseCaseLogger().info(String.format("%s Data product: %s owner: %s is listed in the team members with role: %s, which %s: the default owner role is assigned instead.", USE_CASE_PREFIX, fqn, username, role, roleResolution.reason));
+        } else {
+            getUseCaseLogger().info(String.format("%s Data product: %s owner: %s is listed in the team members without a role: the default owner role is assigned.", USE_CASE_PREFIX, fqn, username));
+        }
+        owner.onDefaultRole = true;
+        return findDefaultOwnerRole();
     }
 
     /**
@@ -158,7 +229,8 @@ class DataProductUpload implements UseCase {
     private void reconcileResponsibility(BDDataProductRes blindataDataProduct, BDShortUserRes user, BDStewardshipRoleRes role, String username, Date startDate, Date endDate) {
         String fqn = odmOutboundPort.getDataProductInfo().getFullyQualifiedName();
         String roleName = StringUtils.hasText(role.getName()) ? role.getName() : role.getUuid();
-        Date now = new Date();
+        // Compared with the start of dateOut in the configured zone: a responsibility is ended from that instant
+        Date now = Date.from(clock.instant());
         // A data product without uuid (dry run of a creation) has no responsibilities yet
         List<BDStewardshipResponsibilityRes> existing = StringUtils.hasText(blindataDataProduct.getUuid())
                 ? blindataOutboundPort.findDataProductResponsibilities(user.getUuid(), role.getUuid(), blindataDataProduct.getUuid())
@@ -274,24 +346,38 @@ class DataProductUpload implements UseCase {
         return info.getTeam().getMembers().stream().filter(Objects::nonNull).toList();
     }
 
-    private boolean ownerIsTeamMember(Info info, List<TeamMember> members) {
+    private static String ownerId(Info info) {
         if (info.getOwner() == null || !StringUtils.hasText(info.getOwner().getId())) {
-            return false;
+            return null;
         }
-        String ownerId = info.getOwner().getId().trim();
-        return members.stream().anyMatch(m -> m.getUsername() != null && m.getUsername().trim().equalsIgnoreCase(ownerId));
+        return info.getOwner().getId().trim();
+    }
+
+    private static boolean isOwner(TeamMember member, String ownerId) {
+        return ownerId != null && member.getUsername() != null && member.getUsername().trim().equalsIgnoreCase(ownerId);
     }
 
     private static LocalDate parseDate(String date) {
         return StringUtils.hasText(date) ? LocalDate.parse(date.trim()) : null;
     }
 
-    private static Date toDate(LocalDate date) {
-        return date == null ? null : Date.from(date.atStartOfDay(ZoneOffset.UTC).toInstant());
+    /**
+     * {@code blindata.dataProducts.timeZone}, the JVM default zone when not set.
+     */
+    private ZoneId timeZone() {
+        return Optional.ofNullable(blindataOutboundPort.getTimeZone()).orElseGet(ZoneId::systemDefault);
     }
 
-    private static LocalDate toLocalDate(Date date) {
-        return date.toInstant().atZone(ZoneOffset.UTC).toLocalDate();
+    /**
+     * Start of the day in {@link #timeZone()}. For {@code dateOut} this is the first instant the member is no longer
+     * on the team ({@code dateOut} is exclusive).
+     */
+    private Date toDate(LocalDate date) {
+        return date == null ? null : Date.from(date.atStartOfDay(timeZone()).toInstant());
+    }
+
+    private LocalDate toLocalDate(Date date) {
+        return date.toInstant().atZone(timeZone()).toLocalDate();
     }
 
     /**
@@ -307,6 +393,17 @@ class DataProductUpload implements UseCase {
             }
             getUseCaseLogger().warn("[#84] " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * What the owner's entries in {@code info.team.members} resolved to, to decide on the implicit owner
+     * responsibility.
+     */
+    private static final class OwnerMembership {
+        // an owner entry ended up on the defaultRoleUuid role (resolved or by fallback)
+        private boolean onDefaultRole;
+        // the owner is not a Blindata user, already reported as [#76]
+        private boolean userNotFound;
     }
 
     private static final class RoleResolution {

@@ -105,10 +105,10 @@ info:
 |------------------------------------------|--------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
 | `team.id`                                | `dataProduct.teamCode`                     | Looked up with `GET /api/v1/teams/{code}`. Found: set, before domain team inheritance (`IF_MISSING` keeps it, `ALWAYS` replaces it with the domain team). Not found: `[#207]`, team unchanged (on update, the stored team). No `team`: as before. |
 | `members[].username`                     | responsibility user                        | Looked up as `owner.id`. Unknown user: `[#76]`, member skipped.                                                                                   |
-| `members[].role`                         | responsibility stewardship role            | See role resolution below. No role: `[#208]`; unresolved: `[#209]`; member skipped.                                                              |
-| `members[].dateIn`                       | `startDate`                                | `YYYY-MM-DD`, start of day UTC. Defaults to now. Invalid date: `[#210]`, member skipped.                                                          |
-| `members[].dateOut`                      | `endDate`                                  | `YYYY-MM-DD`, start of day UTC. Closes the responsibility (see below).                                                                            |
-| `owner` (not in `members`)               | responsibility with the `blindata.roleUuid` role | Implicit member, as before (`[#76]`, `[#77]`). When `owner.id` is a member `username` (case-insensitive), only the member entry is used.       |
+| `members[].role`                         | responsibility stewardship role            | See role resolution below. No role: `[#208]`; unresolved: `[#209]`; member skipped. The owner's entries fall back to the `blindata.roleUuid` role instead (see below). |
+| `members[].dateIn`                       | `startDate`                                | `YYYY-MM-DD`, start of that day in `blindata.dataProducts.timeZone` (default: the JVM zone). Defaults to now. Invalid date: `[#210]`, member skipped. |
+| `members[].dateOut`                      | `endDate`                                  | `YYYY-MM-DD`, exclusive: the first day the member is no longer on the team. `endDate` is the start of that day in `blindata.dataProducts.timeZone`. Closes the responsibility (see below). |
+| `owner`                                  | responsibility with the `blindata.roleUuid` role | Implicit member with no dates, as before (`[#76]`, `[#77]`), unless one of its member entries ends up on the `blindata.roleUuid` role (see below). |
 | `team.name`, `team.description`, `members[].name`, `replacedByUsername`, `description`, tags, custom properties | — | Not mapped. |
 
 **Role resolution** (each descriptor role, case-insensitive):
@@ -121,8 +121,21 @@ info:
    products (`resources` contains `DATA_PRODUCT`) is chosen; roles that cannot are ignored.
 3. Otherwise `[#209]`.
 
+**The owner in `members`** (`username` equal to `owner.id`, case-insensitive):
+
+- An entry whose role is missing or unresolved (no mapping, no stewardship role with that name, mapped role not
+  found, or not assignable to data products) gets the `blindata.roleUuid` role with that entry's `dateIn` / `dateOut`,
+  logged at info level, with no `[#208]` / `[#209]`. This is the case of `role: owner` written by the CLI template
+  with the default empty `roleMapping`. The fallback applies to the owner only: other members with the same role still
+  get `[#209]`.
+- The implicit owner responsibility is skipped only when one of the owner's entries ends up on the
+  `blindata.roleUuid` role (resolved or by the fallback). An owner listed only with other roles that resolve (e.g.
+  `Data Steward`) gets those responsibilities **and** the implicit one.
+
 **Reconciliation** for each member and the implicit owner, per user **and** role (responsibilities of the same user with
-other roles are not considered). A responsibility is active when it has no end date or ends in the future.
+other roles are not considered). A responsibility is active when it has no end date or ends in the future. Dates are
+days in `blindata.dataProducts.timeZone` (default: the JVM zone); `dateOut` is exclusive, so a member with
+`dateOut: 2026-06-30` is ended from 2026-06-30 00:00 in that zone and "in the past" means on or after that instant.
 
 | Descriptor                              | Active responsibility on Blindata | Result                                                    |
 |-----------------------------------------|-----------------------------------|-----------------------------------------------------------|
