@@ -163,7 +163,7 @@ Defaults from `src/main/resources/application.yml`:
 
 | Property                             | Default                   | Source field                         | Blindata field              |
 |--------------------------------------|---------------------------|--------------------------------------|-----------------------------|
-| `blindata.systemNameRegex`           | `.*`                      | `promises.platform`                  | `system.name`               |
+| `blindata.systemNameRegex`           | `(?<=:).+`                | `promises.platform`                  | `system.name`               |
 | `blindata.systemTechnologyRegex`     | `[^:]*`                   | `promises.platform`                  | `system.technology`         |
 | `blindata.dependsOnSystemNameRegex`  | `blindata:systems:(.+)`   | `dependsOn` or `x-dependsOn` only    | `port.dependsOnSystem.name` |
 
@@ -175,8 +175,9 @@ Defaults from `src/main/resources/application.yml`:
 ignored. A pattern such as `system:(.+)` therefore keeps the prefix: on `system:SALES_DW` the name is `system:SALES_DW`,
 not `SALES_DW`.
 
-With the defaults, `[^:]*` is the text before the first `:`, and `.*` is the whole platform string. A value with no
-colon yields the same string for both fields. A value that starts with `:` yields an empty technology.
+With the defaults, `[^:]*` is the text before the first `:`, and `(?<=:).+` is the text after it. When the name regex
+does not match (no colon, or nothing after the first colon) the name falls back to the whole platform string, so a
+value with no colon yields the same string for both fields. A value that starts with `:` yields an empty technology.
 
 ### Worked example
 
@@ -192,35 +193,14 @@ Descriptor fragment:
 }
 ```
 
-Shipped defaults (`systemNameRegex: ".*"`, `systemTechnologyRegex: "[^:]*"`) produce:
+Shipped defaults (`systemNameRegex: "(?<=:).+"`, `systemTechnologyRegex: "[^:]*"`) produce:
 
-| Blindata field       | Value                 | Why                                                                 |
-|----------------------|-----------------------|---------------------------------------------------------------------|
-| `system.technology`  | `Snowflake`           | Default `[^:]*` matches the text before the first `:`.             |
-| `system.name`        | `Snowflake:SALES_DW`  | Default `.*` matches the entire `promises.platform` string.        |
+| Blindata field       | Value        | Why                                                                  |
+|----------------------|--------------|----------------------------------------------------------------------|
+| `system.technology`  | `Snowflake`  | Default `[^:]*` matches the text before the first `:`.              |
+| `system.name`        | `SALES_DW`   | Default `(?<=:).+` matches the text after the first `:`.            |
 
 Expected Blindata system with those defaults:
-
-```json
-{
-  "name": "Snowflake:SALES_DW",
-  "technology": "Snowflake"
-}
-```
-
-The default technology regex does not also set the system name to the suffix. `SALES_DW` is not the default
-`system.name`.
-
-To keep technology `Snowflake` from the default technology regex and store only `SALES_DW` as the name, override
-`systemNameRegex` with a pattern whose entire match is the name. For a single `Technology:Name` colon:
-
-```yaml
-blindata:
-  systemTechnologyRegex: "[^:]*"   # default; full match is the technology
-  systemNameRegex: "(?<=:).*"      # full match is the text after the first ':'
-```
-
-Expected Blindata system fields for `promises.platform` = `Snowflake:SALES_DW` with that override:
 
 ```json
 {
@@ -229,10 +209,29 @@ Expected Blindata system fields for `promises.platform` = `Snowflake:SALES_DW` w
 }
 ```
 
-`(?<=:).*` includes everything after the first colon, so `westeurope.azure::postgres` becomes technology
-`westeurope.azure` and name `:postgres`. Use `(?<=:)[^:]*$` when the name must be only the last colon-separated
-segment. If the name regex does not match (for example `(?<=:).*` on a platform with no colon), the observer falls
-back to the whole `promises.platform` string for `system.name`.
+This is the `Technology:SystemName` shape the Blindata Builder writes in `promises.platform`.
+
+How the default name regex handles other values:
+
+| `promises.platform`            | `system.name`                 | `system.technology` |
+|--------------------------------|-------------------------------|---------------------|
+| `Snowflake:SALES_DW`           | `SALES_DW`                    | `Snowflake`         |
+| `SALES_DW` (no colon)          | `SALES_DW` (fallback)         | `SALES_DW`          |
+| `Snowflake:` (empty name)      | `Snowflake:` (fallback)       | `Snowflake`         |
+| `BigQuery:project:dataset`     | `project:dataset`             | `BigQuery`          |
+| `westeurope.azure::postgres`   | `:postgres`                   | `westeurope.azure`  |
+
+The regex ends in `.+`, not `.*`, on purpose: `(?<=:).*` matches an empty string on `Snowflake:` and would create a
+system with a blank name, while `(?<=:).+` does not match and falls back to the whole value. Use `(?<=:)[^:]*$` when
+the name must be only the last colon-separated segment.
+
+Before 2.5.0 the default was `systemNameRegex: ".*"`, which stores the whole value (`Snowflake:SALES_DW`) as the
+system name. Set it explicitly to keep that behaviour:
+
+```yaml
+blindata:
+  systemNameRegex: ".*"   # whole promises.platform as system.name (default before 2.5.0)
+```
 
 Configuration keys and further examples:
 [System Name and Technology Extraction](configuration/blindata-configurations.md#system-name-and-technology-extraction).

@@ -33,14 +33,12 @@ capabilities.
 They do not read the API schema. Each property contributes its entire match; a capturing group is not used. See
 [Promises.Platform](../mapping.md#promisesplatform) for the mapping table.
 
-Recommended `promises.platform` shape is a single `Technology:SystemName` value, for example `Snowflake:SALES_DW`.
-The defaults in `application.yml` are `systemNameRegex: ".*"` and `systemTechnologyRegex: "[^:]*"`. With those
-defaults the same value becomes technology `Snowflake` and name `Snowflake:SALES_DW` (the whole string). To store the
-suffix as the system name, override the name regex so its entire match is that suffix:
+Recommended `promises.platform` shape is a single `Technology:SystemName` value, for example `Snowflake:SALES_DW`. This
+is what the Blindata Builder writes. The defaults in `application.yml` split it at the first colon:
 
 ```yaml
 blindata:
-  systemNameRegex: "(?<=:).*"    # Full match on promises.platform → system.name (SALES_DW)
+  systemNameRegex: "(?<=:).+"    # Default. Full match on promises.platform → system.name (SALES_DW)
   systemTechnologyRegex: "[^:]*" # Default. Full match on promises.platform → system.technology (Snowflake)
 ```
 
@@ -49,8 +47,12 @@ blindata:
 **Examples** for `promises.platform` = `Snowflake:SALES_DW`:
 
 - Default `[^:]*` → `system.technology` = `Snowflake`
-- Default `.*` → `system.name` = `Snowflake:SALES_DW`
-- `(?<=:).*` → `system.name` = `SALES_DW`
+- Default `(?<=:).+` → `system.name` = `SALES_DW`
+- `.*` → `system.name` = `Snowflake:SALES_DW` (the default before 2.5.0; set it to keep the whole value as the name)
+
+When the name regex does not match, the whole `promises.platform` value is the name: `SALES_DW` (no colon) and
+`Snowflake:` (empty name) keep their full value. The `.+` avoids a blank system name on `Snowflake:`, which `(?<=:).*`
+would produce.
 
 Do not use a pattern such as `system:(.+)` expecting only the capture group. The observer keeps the whole match
 (`system:SALES_DW`). `dependsOnSystemNameRegex` is a different key and is not applied here.
@@ -228,7 +230,7 @@ blindata:
 | Parameter                                | Type    | Default                 | Required | Description                        |
 |------------------------------------------|---------|-------------------------|----------|------------------------------------|
 | `roleUuid`                               | String  | -                       | No       | Role identifier for stewardship    |
-| `systemNameRegex`                        | String  | `.*`                    | No       | Full match on `promises.platform` for `system.name` |
+| `systemNameRegex`                        | String  | `(?<=:).+`              | No       | Full match on `promises.platform` for `system.name` |
 | `systemTechnologyRegex`                  | String  | `[^:]*`                 | No       | Full match on `promises.platform` for `system.technology` |
 | `dependsOnSystemNameRegex`               | String  | `blindata:systems:(.+)` | No       | `dependsOn` / `x-dependsOn` only; first capture group |
 | `enableAsync`                            | Boolean | `false`                 | No       | Enable async processing            |
@@ -245,7 +247,7 @@ blindata:
 blindata:
 
   # promises.platform → system name / technology (entire match; not the API schema)
-  systemNameRegex: "(?<=:).*"             # Snowflake:SALES_DW → system.name SALES_DW
+  systemNameRegex: "(?<=:).+"             # default; Snowflake:SALES_DW → system.name SALES_DW
   systemTechnologyRegex: "[^:]*"          # default; Snowflake:SALES_DW → system.technology Snowflake
   dependsOnSystemNameRegex: "blindata:systems:(.+)"  # dependsOn / x-dependsOn only; uses the capture group
 
@@ -267,7 +269,7 @@ blindata:
 
 **Notes**:
 
-- `systemNameRegex` and `systemTechnologyRegex` default to `.*` and `[^:]*` and both apply to `promises.platform`. The example above overrides only the name regex so `Snowflake:SALES_DW` becomes name `SALES_DW` and technology `Snowflake`.
+- `systemNameRegex` and `systemTechnologyRegex` default to `(?<=:).+` and `[^:]*` and both apply to `promises.platform`, so `Snowflake:SALES_DW` becomes name `SALES_DW` and technology `Snowflake`. Set `systemNameRegex: ".*"` to keep the whole value as the name, as before 2.5.0.
 - `dependsOnSystemNameRegex` applies to `dependsOn` / `x-dependsOn`, not to `promises.platform`.
 - Performance settings should be adjusted based on your data product size and complexity
 - Issue management settings control policy behavior across the platform 

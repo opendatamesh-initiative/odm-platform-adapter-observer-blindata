@@ -162,7 +162,7 @@ Every property can be set in `SPRING_APPLICATION_JSON`. The defaults are those o
 | `blindata.roleUuid` | Stewardship role assigned to the data product owner. | none, required |
 | `blindata.oauth2.*` | OAuth2 client settings: `url`, `grantType`, `scope`, `clientId`, `clientSecret`, `clientCertificate`, `clientCertificatePrivateKey`. See [Authentication](#authentication). | empty |
 | `blindata.enableAsync` | Use the Blindata asynchronous endpoints, for large descriptors that would time out. | `false` |
-| `blindata.systemNameRegex` | Regex whose entire match on a port's `promises.platform` is the Blindata system name. | `.*` |
+| `blindata.systemNameRegex` | Regex whose entire match on a port's `promises.platform` is the Blindata system name. If it does not match, the whole `promises.platform` value is used. | `(?<=:).+` |
 | `blindata.systemTechnologyRegex` | Regex whose entire match on a port's `promises.platform` is the system technology. | `[^:]*` |
 | `blindata.dependsOnSystemNameRegex` | Regex applied to an input port's `dependsOn` / `x-dependsOn`; the first capture group is the system name. | `blindata:systems:(.+)` |
 | `blindata.dataProducts.assetsCleanup` | Remove deprecated port assets and disable quality checks no longer in the descriptor. | `false` |
