@@ -100,7 +100,7 @@ When the Blindata policy validator evaluates a data product, it logs warning mes
 | `[#17]` | %s Marketplace Access Request: %s Missing Provider ports. |
 | `[#18]` | %s Access Request: %s error on port update result upload: %s. |
 
-### Data product upload (responsibilities, contactPoints)
+### Data product upload (team, responsibilities, contactPoints)
 
 | Tag | Description |
 |-----|-------------|
@@ -109,6 +109,20 @@ When the Blindata policy validator evaluates a data product, it logs warning mes
 | `[#78]` | %s Product Type is not a textual value: %s. |
 | `[#79]` | %s Failed to serialize contactPoints. |
 | `[#80]` | %s Invalid regex for additional properties: %s. |
+| `[#207]` | %s Team: %s of data product: %s not found on Blindata or not readable by the observer user; data product team unchanged. |
+| `[#208]` | %s Impossible to assign responsibility on data product: %s, team member: %s has no role. |
+| `[#209]` | %s Impossible to assign responsibility on data product: %s to team member: %s, role: %s %s. |
+| `[#210]` | %s Impossible to assign responsibility on data product: %s, a team member has no username / team member: %s has an invalid date: %s (expected YYYY-MM-DD). |
+
+- `[#76]` is emitted for `info.owner.id` and for every `info.team.members[].username` that is not a Blindata user.
+- `[#77]` concerns the owner only (the `blindata.roleUuid` role). Team member roles that cannot be resolved give `[#209]`.
+- `[#207]`: `info.team.id` is looked up as a Blindata team code (`GET /api/v1/teams/{code}`). The data product keeps the
+  team it had (on update, the stored team), and domain team inheritance still applies.
+- `[#209]`: the last placeholder says why: the role has no `blindata.dataProducts.roleMapping` entry and no stewardship
+  role has that name, the mapped role UUID is not found, `roleMatchByName` is disabled, or the stewardship roles with
+  that name cannot be assigned to data products.
+- `[#208]`, `[#209]`, `[#210]` and `[#76]` skip that member only. A Blindata error on one responsibility is logged as
+  `[#84]` and does not stop the others.
 
 ### Quality upload and checks
 

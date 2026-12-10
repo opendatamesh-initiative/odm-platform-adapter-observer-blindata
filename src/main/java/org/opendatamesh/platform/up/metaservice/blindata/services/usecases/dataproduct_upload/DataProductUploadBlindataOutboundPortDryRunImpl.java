@@ -6,7 +6,11 @@ import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.prod
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDShortUserRes;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDStewardshipResponsibilityRes;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDStewardshipRoleRes;
+import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDTeamRes;
 
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 class DataProductUploadBlindataOutboundPortDryRunImpl implements DataProductUploadBlindataOutboundPort {
@@ -43,18 +47,43 @@ class DataProductUploadBlindataOutboundPortDryRunImpl implements DataProductUplo
     }
 
     @Override
+    public List<BDStewardshipRoleRes> findStewardshipRolesByName(String roleName) {
+        return outboundPort.findStewardshipRolesByName(roleName);
+    }
+
+    @Override
     public Optional<BDShortUserRes> findUser(String username) {
         return outboundPort.findUser(username);
     }
 
     @Override
-    public Optional<BDStewardshipResponsibilityRes> findDataProductResponsibilities(String userUuid, String dataProductUuid) {
-        return outboundPort.findDataProductResponsibilities(userUuid, dataProductUuid);
+    public Optional<BDTeamRes> findTeam(String teamCode) {
+        return outboundPort.findTeam(teamCode);
     }
 
     @Override
-    public void createDataProductResponsibility(BDStewardshipRoleRes role, BDShortUserRes user, BDDataProductRes dataProduct) {
+    public List<BDStewardshipResponsibilityRes> findDataProductResponsibilities(String userUuid, String roleUuid, String dataProductUuid) {
+        return outboundPort.findDataProductResponsibilities(userUuid, roleUuid, dataProductUuid);
+    }
+
+    @Override
+    public void createDataProductResponsibility(BDStewardshipRoleRes role, BDShortUserRes user, BDDataProductRes dataProduct, Date startDate, Date endDate) {
         //DO NOTHING
+    }
+
+    @Override
+    public void updateDataProductResponsibility(BDStewardshipResponsibilityRes responsibility) {
+        //DO NOTHING
+    }
+
+    @Override
+    public Map<String, String> getRoleMapping() {
+        return outboundPort.getRoleMapping();
+    }
+
+    @Override
+    public boolean isRoleMatchByName() {
+        return outboundPort.isRoleMatchByName();
     }
 
     @Override

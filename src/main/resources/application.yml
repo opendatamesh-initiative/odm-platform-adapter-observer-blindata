@@ -17,6 +17,8 @@ blindata:
     additionalPropertiesRegex: "\\bx-([\\S]+)"
     domainTeamInheritance: "OFF"
     missingDomainBlocksPublication: false
+    roleMapping: {}
+    roleMatchByName: true
   issueManagement:
     policies:
       active: true

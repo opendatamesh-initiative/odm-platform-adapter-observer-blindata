@@ -31,7 +31,7 @@ detailed configuration options and examples.
 - **Validator**: Sets up automatic data product validation policies that ensure compliance and quality standards before
   data products are created in the platform.
 
-- **Blindata Configurations**: Defines how the observer extracts metadata from data product descriptors, manages data products and their assets, and handles issue management policies. Includes settings for system name extraction, asset cleanup, and asynchronous processing.
+- **Blindata Configurations**: Defines how the observer extracts metadata from data product descriptors, manages data products and their assets, and handles issue management policies. Includes settings for system name extraction, asset cleanup, domain team inheritance, the stewardship roles of the DPDS 1.1 team members (`blindata.dataProducts.roleMapping`, `blindata.dataProducts.roleMatchByName`), and asynchronous processing.
 
 - **ODM Platform Configurations**: Configures the connections to Open Data Mesh microservices including the Policy Service (for governance validation), Registry Service (for data product metadata), and Notification Service (for event subscriptions and processing).
 

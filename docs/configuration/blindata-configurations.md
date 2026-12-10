@@ -10,6 +10,7 @@
 * [Data Product Management](#data-product-management)
     * [Assets Cleanup](#assets-cleanup)
     * [Stewardship Responsibilities](#stewardship-responsibilities)
+        * [Team member roles (DPDS 1.1)](#team-member-roles-dpds-11)
 * [Performance and Processing](#performance-and-processing)
     * [Asynchronous Processing](#asynchronous-processing)
 * [Issue Management](#issue-management)
@@ -162,6 +163,36 @@ assign stewardship responsibilities to data products based on the specified role
 
 **Note**: This parameter is optional and only required if you need to manage stewardship assignments.
 
+#### Team member roles (DPDS 1.1)
+
+A DPDS 1.1.0 descriptor can list the data product team in `info.team.members[]`, each with a free-text `role`. The
+owner keeps the `roleUuid` role above; the members' roles are resolved with:
+
+```yaml
+blindata:
+  dataProducts:
+    roleMapping:                       # descriptor role → stewardship role UUID. Default: {}
+      owner: "owner-role-uuid"
+      "data steward": "data-steward-role-uuid"
+      "technical owner": "technical-owner-role-uuid"
+    roleMatchByName: true              # Default: true
+```
+
+- `roleMapping` is checked first. Keys are compared ignoring case and every character other than letters, digits, `-`
+  and `.` (Spring removes them from map keys written without the `[...]` notation), so `"data steward"`,
+  `"[Data Steward]"` and `datasteward` are the same key.
+- When no key matches and `roleMatchByName` is `true`, the observer uses the stewardship role whose name equals the
+  descriptor role, ignoring case, preferring a role that can be assigned to data products.
+- A role that is still unresolved produces `[#209]` and that member gets no responsibility.
+- Environment variables: `BLINDATA_DATAPRODUCTS_ROLEMATCHBYNAME` and one
+  `BLINDATA_DATAPRODUCTS_ROLEMAPPING_<KEY>` per role, e.g. `BLINDATA_DATAPRODUCTS_ROLEMAPPING_DATASTEWARD` for
+  `data steward`. Or pass the map in `SPRING_APPLICATION_JSON`.
+- `info.team.id` is used as the Blindata team code (no setting). The technical user needs to read teams
+  (`USERS_VIEWER`) and stewardship roles and responsibilities (`STEWARDSHIP_VIEWER`), and to write responsibilities
+  (`STEWARDSHIP_EDITOR`). A team that cannot be read is reported as `[#207]`.
+
+See [Team and responsibilities](../mapping.md#team-and-responsibilities) for the full behaviour.
+
 ## Performance and Processing
 
 ### Asynchronous Processing
@@ -238,6 +269,8 @@ blindata:
 | `dataProducts.additionalPropertiesRegex` | String  | `\\bx-([\\S]+)`         | No       | Regex for additional properties    |
 | `dataProducts.domainTeamInheritance`     | String  | `OFF`                   | No       | Domain team inheritance mode: `OFF`, `IF_MISSING`, `ALWAYS` |
 | `dataProducts.missingDomainBlocksPublication` | Boolean | `false`            | No       | When `domainTeamInheritance` is not `OFF`, a domain that cannot be found fails validation |
+| `dataProducts.roleMapping`               | Map     | `{}`                    | No       | Descriptor team member role → stewardship role UUID |
+| `dataProducts.roleMatchByName`           | Boolean | `true`                  | No       | Resolve an unmapped member role to the stewardship role with the same name |
 | `issueManagement.policies.active`        | Boolean | `true`                  | No       | Enable issue policies              |
 | `probesUpload.connectionNamePropertyKey` | String  | `x-blindataConnectionName` | No    | Port property key for probe connection name |
 
@@ -260,6 +293,8 @@ blindata:
     additionalPropertiesRegex: "\\bx-([\\S]+)"
     domainTeamInheritance: "OFF"
     missingDomainBlocksPublication: false
+    roleMapping: {}
+    roleMatchByName: true
 
   # Issue Management
   issueManagement:

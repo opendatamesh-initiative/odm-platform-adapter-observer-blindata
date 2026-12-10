@@ -13,6 +13,7 @@ import org.opendatamesh.platform.up.metaservice.blindata.client.blindata.BdDataP
 import org.opendatamesh.platform.up.metaservice.blindata.client.blindata.BdStewardshipClient;
 import org.opendatamesh.platform.up.metaservice.blindata.client.blindata.BdUserClient;
 import org.opendatamesh.platform.up.metaservice.blindata.configurations.BdDataProductConfig;
+import org.opendatamesh.platform.up.metaservice.blindata.configurations.BdDataProductResponsibilitiesConfig;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.notification.v2.eventcontents.DataProductInitializedEventContentResource;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.notification.v2.eventcontents.DataProductVersionPublishedEventContentResource;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.odm.notification.v2.internal.EventTypeV2;
@@ -44,6 +45,8 @@ public class DataProductUploadFactory implements UseCaseFactory, UseCaseDryRunFa
     private BdStewardshipClient bdStewardshipClient;
     @Autowired
     private BdDataProductConfig dataProductConfig;
+    @Autowired
+    private BdDataProductResponsibilitiesConfig responsibilitiesConfig;
     @Autowired
     private ObjectMapper objectMapper;
 
@@ -78,6 +81,7 @@ public class DataProductUploadFactory implements UseCaseFactory, UseCaseDryRunFa
                     bdDataProductClient,
                     bdStewardshipClient,
                     dataProductConfig,
+                    responsibilitiesConfig,
                     roleUuid);
             DataProductUploadOdmOutboundPort odmOutboundPort = initOdmOutboundPort(event);
             return new DataProductUpload(
@@ -100,6 +104,7 @@ public class DataProductUploadFactory implements UseCaseFactory, UseCaseDryRunFa
                     bdDataProductClient,
                     bdStewardshipClient,
                     dataProductConfig,
+                    responsibilitiesConfig,
                     roleUuid);
             DataProductUploadOdmOutboundPort odmOutboundPort = initOdmOutboundPortV2(event);
             return new DataProductUpload(
@@ -202,6 +207,7 @@ public class DataProductUploadFactory implements UseCaseFactory, UseCaseDryRunFa
                     bdDataProductClient,
                     bdStewardshipClient,
                     dataProductConfig,
+                    responsibilitiesConfig,
                     roleUuid);
             DataProductUploadOdmOutboundPort odmOutboundPort = initOdmOutboundPort(event);
             return new DataProductUpload(
