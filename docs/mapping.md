@@ -107,8 +107,8 @@ info:
 | `members[].username`                     | responsibility user                        | Looked up as `owner.id`. Unknown user: `[#76]`, member skipped.                                                                                   |
 | `members[].role`                         | responsibility stewardship role            | See role resolution below. No role: `[#208]`; unresolved: `[#209]`; member skipped. The owner's entries fall back to the `blindata.roleUuid` role instead (see below). |
 | `members[].dateIn`                       | `startDate`                                | `YYYY-MM-DD`, start of that day in `blindata.dataProducts.timeZone` (default: the JVM zone). Defaults to now. Invalid date: `[#210]`, member skipped. |
-| `members[].dateOut`                      | `endDate`                                  | `YYYY-MM-DD`, exclusive: the first day the member is no longer on the team. `endDate` is the start of that day in `blindata.dataProducts.timeZone`. Closes the responsibility (see below). |
-| `owner`                                  | responsibility with the `blindata.roleUuid` role | Implicit member with no dates, as before (`[#76]`, `[#77]`), unless one of its member entries ends up on the `blindata.roleUuid` role (see below). |
+| `members[].dateOut`                      | `endDate`                                  | `YYYY-MM-DD`, exclusive: the first day the member is no longer on the team. `endDate` is the start of that day in `blindata.dataProducts.timeZone`. Closes the responsibility (see below). With a `dateIn`, it must be after it: equal (an empty membership) or earlier gives `[#210]`, member skipped. |
+| `owner`                                  | responsibility with the `blindata.roleUuid` role | Implicit member with no dates, as before (`[#76]`, `[#77]`), unless one of its member entries still open ends up on the `blindata.roleUuid` role (see below). |
 | `team.name`, `team.description`, `members[].name`, `replacedByUsername`, `description`, tags, custom properties | — | Not mapped. |
 
 **Role resolution** (each descriptor role, case-insensitive):
@@ -129,8 +129,11 @@ info:
   with the default empty `roleMapping`. The fallback applies to the owner only: other members with the same role still
   get `[#209]`.
 - The implicit owner responsibility is skipped only when one of the owner's entries ends up on the
-  `blindata.roleUuid` role (resolved or by the fallback). An owner listed only with other roles that resolve (e.g.
-  `Data Steward`) gets those responsibilities **and** the implicit one.
+  `blindata.roleUuid` role (resolved or by the fallback) **and** is still open: no `dateOut`, or a `dateOut` not
+  reached yet. An ended entry (past `dateOut`) is reconciled as usual, so its responsibility is closed, and the current
+  owner then gets the implicit one (from now, no end date). An entry skipped with `[#210]` (invalid dates) does not
+  count either. An owner listed only with other roles that resolve (e.g. `Data Steward`) gets those responsibilities
+  **and** the implicit one.
 
 **Reconciliation** for each member and the implicit owner, per user **and** role (responsibilities of the same user with
 other roles are not considered). A responsibility is active when it has no end date or ends in the future. Dates are
@@ -145,9 +148,18 @@ days in `blindata.dataProducts.timeZone` (default: the JVM zone); `dateOut` is e
 | `dateOut` in the future                 | none                              | created with `startDate` = `dateIn` or now and `endDate` = `dateOut` |
 | `dateOut` in the past                   | none                              | nothing                                                   |
 
+When there is no active responsibility but an ended one starts at the same instant as `dateIn` (the same day in
+`blindata.dataProducts.timeZone`), that one is reused instead of creating an overlapping one: with no `dateOut` it is
+reopened (`endDate` removed), with a `dateOut` later than its `endDate` it is extended to `dateOut` (also when that
+`dateOut` is in the past), with the same or an earlier `dateOut` it is left as is. Both are a
+`PUT /api/v1/stewardship/responsibilities/{sequenceId}`, logged at info level. Without a `dateIn` (and for the implicit
+owner) nothing is reopened: a new responsibility starting now is created as in the table. The lookup
+(`GET /api/v1/stewardship/responsibilities` by user, role and data product) returns ended responsibilities too.
+
 The observer is add-only: it never deletes a responsibility and never closes one because its user is no longer in the
-descriptor. To remove someone, set `dateOut`, or close the responsibility in Blindata. Removing a `dateOut` from the
-descriptor does not reopen a closed responsibility.
+descriptor. To remove someone, set `dateOut`, or close the responsibility in Blindata. Removing a `dateOut` (or moving
+it later) reopens or extends the closed responsibility that starts on the member's `dateIn`; without a `dateIn` a new
+responsibility is created from now.
 
 Quality issues are unchanged: when a check has no `issueOwner`, the assignee is `info.owner.id`.
 

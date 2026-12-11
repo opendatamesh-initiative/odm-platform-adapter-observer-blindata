@@ -112,7 +112,7 @@ When the Blindata policy validator evaluates a data product, it logs warning mes
 | `[#207]` | %s Team: %s of data product: %s not found on Blindata or not readable by the observer user; data product team unchanged. |
 | `[#208]` | %s Impossible to assign responsibility on data product: %s, team member: %s has no role. |
 | `[#209]` | %s Impossible to assign responsibility on data product: %s to team member: %s, role: %s %s. |
-| `[#210]` | %s Impossible to assign responsibility on data product: %s, a team member has no username / team member: %s has an invalid date: %s (expected YYYY-MM-DD). |
+| `[#210]` | %s Impossible to assign responsibility on data product: %s, a team member has no username / team member: %s has an invalid date: %s (expected YYYY-MM-DD) / team member: %s has dateOut: %s not after dateIn: %s. |
 
 - `[#76]` is emitted for `info.owner.id` and for every `info.team.members[].username` that is not a Blindata user.
 - `[#77]` concerns the owner only (the `blindata.roleUuid` role). Team member roles that cannot be resolved give `[#209]`.
@@ -123,6 +123,9 @@ When the Blindata policy validator evaluates a data product, it logs warning mes
 - `[#209]`: the last placeholder says why: the role has no `blindata.dataProducts.roleMapping` entry and no stewardship
   role has that name, the mapped role UUID is not found, `roleMatchByName` is disabled, or the stewardship roles with
   that name cannot be assigned to data products.
+- `[#210]`: a member with no username, a date that is not `YYYY-MM-DD`, or a `dateOut` that is not after its `dateIn`
+  (`dateOut` is exclusive, so equal dates are an empty membership). An owner entry skipped with `[#210]` does not
+  replace the implicit owner responsibility.
 - `[#208]`, `[#209]`, `[#210]` and `[#76]` skip that member only. A Blindata error on one responsibility is logged as
   `[#84]` and does not stop the others.
 

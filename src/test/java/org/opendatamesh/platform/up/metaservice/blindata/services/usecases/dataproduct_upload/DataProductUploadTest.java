@@ -953,12 +953,14 @@ public class DataProductUploadTest {
 
     @Test
     public void testOwnerFallbackWithDateOutClosesTheOwnerResponsibility() throws Exception {
+        // the dateOut is not reached yet: the entry still stands for the owner
+        Clock clock = Clock.fixed(Instant.parse("2026-06-15T12:00:00Z"), ZoneOffset.UTC);
         DataProductUploadInitialState state = ownerListedWithRole("owner");
         state.getDataProductInfo().getTeam().getMembers().get(0).setDateOut("2026-06-30");
         state.setResponsibilities(new ArrayList<>(List.of(
                 responsibility(5L, "john-uuid", "owner-role-uuid", "2025-01-01", null))));
         DataProductUploadBlindataOutboundPort port = newPort(state);
-        run(state, port);
+        run(state, port, clock);
         ArgumentCaptor<BDStewardshipResponsibilityRes> updated = ArgumentCaptor.forClass(BDStewardshipResponsibilityRes.class);
         verify(port, times(1)).updateDataProductResponsibility(updated.capture());
         assertThat(updated.getValue().getSequenceId()).isEqualTo(5L);
@@ -997,6 +999,181 @@ public class DataProductUploadTest {
         assertThat(createdKeys(port)).containsExactlyInAnyOrder(
                 "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
         assertThat(warnings()).hasSize(1).allSatisfy(w -> assertThat(w).contains("[#210]"));
+    }
+
+    private static final Clock DECEMBER_2026 = Clock.fixed(Instant.parse("2026-12-11T12:00:00Z"), ZoneOffset.UTC);
+
+    private BDStewardshipResponsibilityRes updatedResponsibility(DataProductUploadBlindataOutboundPort port) {
+        ArgumentCaptor<BDStewardshipResponsibilityRes> updated = ArgumentCaptor.forClass(BDStewardshipResponsibilityRes.class);
+        verify(port, times(1)).updateDataProductResponsibility(updated.capture());
+        return updated.getValue();
+    }
+
+    @Test
+    public void testEndedOwnerFallbackEntryKeepsImplicitOwner() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        state.getDataProductInfo().getTeam().getMembers().get(0).setDateOut("2026-06-30");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(5L, "john-uuid", "owner-role-uuid", "2026-02-01", null))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        // the ended entry closes its responsibility
+        BDStewardshipResponsibilityRes closed = updatedResponsibility(port);
+        assertThat(closed.getSequenceId()).isEqualTo(5L);
+        assertThat(closed.getEndDate()).isEqualTo(day("2026-06-30"));
+        // the current owner still gets the implicit owner responsibility, from now
+        CreatedResponsibility implicitOwner = createdFor(createdResponsibilities(port), "john-uuid/owner-role-uuid");
+        assertThat(implicitOwner.startDate.toInstant()).isEqualTo(DECEMBER_2026.instant());
+        assertThat(implicitOwner.endDate).isNull();
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testEndedOwnerEntryWithResolvedDefaultRoleKeepsImplicitOwner() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        TeamMember owner = member("john.doe@company.com", "Owner"); // matched by name to the defaultRoleUuid role
+        owner.setDateIn("2026-02-01");
+        owner.setDateOut("2026-06-30");
+        state.getDataProductInfo().getTeam().getMembers().add(owner);
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        // nothing to assign for the ended entry, the implicit owner responsibility is created
+        List<CreatedResponsibility> created = createdResponsibilities(port);
+        assertThat(created).extracting(CreatedResponsibility::key).containsExactlyInAnyOrder(
+                "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        assertThat(createdFor(created, "john-uuid/owner-role-uuid").endDate).isNull();
+        verify(port, never()).updateDataProductResponsibility(any());
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void testEndedResponsibilityIsReopenedWhenDateOutIsRemoved() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        state.getDataProductInfo().getTeam().getMembers().get(1).setDateIn("2026-01-01");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2026-01-01", "2026-06-30"))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        BDStewardshipResponsibilityRes reopened = updatedResponsibility(port);
+        assertThat(reopened.getSequenceId()).isEqualTo(7L);
+        assertThat(reopened.getEndDate()).isNull();
+        assertThat(createdKeys(port)).doesNotContain("alex-uuid/tech-role-uuid");
+        assertThat(infos()).anySatisfy(i -> assertThat(i).contains("alex.brown@company.com").contains("reopened"));
+    }
+
+    @Test
+    public void testEndedResponsibilityIsExtendedWhenDateOutMovesLater() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        TeamMember alex = state.getDataProductInfo().getTeam().getMembers().get(1);
+        alex.setDateIn("2026-01-01");
+        alex.setDateOut("2027-03-31");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2026-01-01", "2026-06-30"))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        BDStewardshipResponsibilityRes extended = updatedResponsibility(port);
+        assertThat(extended.getSequenceId()).isEqualTo(7L);
+        assertThat(extended.getEndDate()).isEqualTo(day("2027-03-31"));
+        assertThat(createdKeys(port)).doesNotContain("alex-uuid/tech-role-uuid");
+        assertThat(infos()).anySatisfy(i -> assertThat(i).contains("alex.brown@company.com").contains("extended to end on: 2027-03-31"));
+    }
+
+    @Test
+    public void testEndedResponsibilityIsExtendedToALaterPastDateOut() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        TeamMember alex = state.getDataProductInfo().getTeam().getMembers().get(1);
+        alex.setDateIn("2026-01-01");
+        alex.setDateOut("2026-09-30");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2026-01-01", "2026-06-30"))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        assertThat(updatedResponsibility(port).getEndDate()).isEqualTo(day("2026-09-30"));
+        assertThat(createdKeys(port)).doesNotContain("alex-uuid/tech-role-uuid");
+    }
+
+    @Test
+    public void testEndedResponsibilityWithTheSameDatesIsLeftAsIs() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        TeamMember alex = state.getDataProductInfo().getTeam().getMembers().get(1);
+        alex.setDateIn("2026-01-01");
+        alex.setDateOut("2026-06-30");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2026-01-01", "2026-06-30"))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        verify(port, never()).updateDataProductResponsibility(any());
+        assertThat(createdKeys(port)).doesNotContain("alex-uuid/tech-role-uuid");
+    }
+
+    @Test
+    public void testEndedResponsibilityWithAnotherStartIsNotReopened() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        state.getDataProductInfo().getTeam().getMembers().get(1).setDateIn("2026-01-01");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2025-01-01", "2025-06-30"))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        verify(port, never()).updateDataProductResponsibility(any());
+        CreatedResponsibility created = createdFor(createdResponsibilities(port), "alex-uuid/tech-role-uuid");
+        assertThat(created.startDate).isEqualTo(day("2026-01-01"));
+        assertThat(created.endDate).isNull();
+    }
+
+    @Test
+    public void testReopeningInDryRunDoesNotWrite() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        state.getDataProductInfo().getTeam().getMembers().get(1).setDateIn("2026-01-01");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2026-01-01", "2026-06-30"))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, new DataProductUploadBlindataOutboundPortDryRunImpl(port), DECEMBER_2026);
+        verify(port, never()).updateDataProductResponsibility(any());
+        verify(port, never()).createDataProductResponsibility(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    public void testDateOutEqualToDateInWarnsAndSkips() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        TeamMember alex = state.getDataProductInfo().getTeam().getMembers().get(1);
+        alex.setDateIn("2027-03-01");
+        alex.setDateOut("2027-03-01");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        assertThat(createdKeys(port)).containsExactlyInAnyOrder("john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid");
+        assertThat(warnings()).hasSize(1).allSatisfy(w -> assertThat(w).contains("[#210]").contains("alex.brown@company.com")
+                .contains("dateOut: 2027-03-01 not after dateIn: 2027-03-01"));
+        verify(port, never()).findUser("alex.brown@company.com");
+    }
+
+    @Test
+    public void testDateOutBeforeDateInWarnsAndSkips() throws Exception {
+        DataProductUploadInitialState state = load("initial_state_17.json");
+        TeamMember alex = state.getDataProductInfo().getTeam().getMembers().get(1);
+        alex.setDateIn("2027-03-01");
+        alex.setDateOut("2027-02-01");
+        state.setResponsibilities(new ArrayList<>(List.of(
+                responsibility(7L, "alex-uuid", "tech-role-uuid", "2026-01-01", null))));
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        // the member is skipped: its active responsibility is not closed
+        verify(port, never()).updateDataProductResponsibility(any());
+        assertThat(createdKeys(port)).doesNotContain("alex-uuid/tech-role-uuid");
+        assertThat(warnings()).hasSize(1).allSatisfy(w -> assertThat(w).contains("[#210]").contains("not after dateIn"));
+    }
+
+    @Test
+    public void testOwnerEntryWithDateOutNotAfterDateInKeepsImplicitOwner() throws Exception {
+        DataProductUploadInitialState state = ownerListedWithRole("owner");
+        state.getDataProductInfo().getTeam().getMembers().get(0).setDateOut("2026-02-01");
+        DataProductUploadBlindataOutboundPort port = newPort(state);
+        run(state, port, DECEMBER_2026);
+        List<CreatedResponsibility> created = createdResponsibilities(port);
+        assertThat(created).extracting(CreatedResponsibility::key).containsExactlyInAnyOrder(
+                "john-uuid/owner-role-uuid", "jane-uuid/steward-role-uuid", "alex-uuid/tech-role-uuid");
+        // the implicit owner, not the invalid entry
+        assertThat(createdFor(created, "john-uuid/owner-role-uuid").startDate.toInstant()).isEqualTo(DECEMBER_2026.instant());
+        assertThat(warnings()).hasSize(1).allSatisfy(w -> assertThat(w).contains("[#210]").contains("john.doe@company.com"));
     }
 
     // dateIn / dateOut time zone

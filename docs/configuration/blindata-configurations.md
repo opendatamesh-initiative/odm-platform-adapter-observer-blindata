@@ -187,12 +187,14 @@ blindata:
 - A role that is still unresolved produces `[#209]` and that member gets no responsibility.
 - The owner (`info.owner.id`) listed in the members is the exception: when its entry has no role or a role that does
   not resolve (for example `owner` with the default empty `roleMapping` and no stewardship role named `owner`), it gets
-  the `roleUuid` role with that entry's dates, logged at info level, with no `[#208]` / `[#209]`.
+  the `roleUuid` role with that entry's dates, logged at info level, with no `[#208]` / `[#209]`. Such an entry
+  replaces the implicit owner responsibility only while it is open (no `dateOut`, or one not reached yet).
 - `timeZone` is a Java time zone id (`Europe/Rome`, `UTC`, `+01:00`). `dateIn` and `dateOut` are the start of that day
   in this zone, and "today" is compared in this zone. `dateOut` is exclusive: it is the first day the member is no
-  longer on the team, so the responsibility ends at the start of `dateOut`. Empty or absent: the JVM default zone (set
-  it, or the container's `TZ`, to the zone the team works in). An invalid zone stops the observer at startup with
-  `Invalid blindata.dataProducts.timeZone`. Environment variable: `BLINDATA_DATAPRODUCTS_TIMEZONE`.
+  longer on the team, so the responsibility ends at the start of `dateOut`, and it must be after `dateIn` (else
+  `[#210]`). Empty or absent: the JVM default zone (set it, or the container's `TZ`, to the zone the team works in).
+  An invalid zone stops the observer at startup with `Invalid blindata.dataProducts.timeZone`. Environment variable:
+  `BLINDATA_DATAPRODUCTS_TIMEZONE`.
 - Environment variables: `BLINDATA_DATAPRODUCTS_ROLEMATCHBYNAME` and one
   `BLINDATA_DATAPRODUCTS_ROLEMAPPING_<KEY>` per role, e.g. `BLINDATA_DATAPRODUCTS_ROLEMAPPING_DATASTEWARD` for
   `data steward`. Or pass the map in `SPRING_APPLICATION_JSON`.

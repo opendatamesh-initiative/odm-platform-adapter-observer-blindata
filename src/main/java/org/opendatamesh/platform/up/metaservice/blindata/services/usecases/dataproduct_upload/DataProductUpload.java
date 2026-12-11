@@ -27,6 +27,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -86,11 +87,13 @@ class DataProductUpload implements UseCase {
      * Assigns a stewardship responsibility on the data product to every team member and to the owner.
      * <p>
      * The owner is an implicit member with the {@code defaultRoleUuid} role and no dates, unless one of its entries in
-     * {@code info.team.members} ends up on that role. An owner entry whose role is missing or does not resolve falls
-     * back to the {@code defaultRoleUuid} role with the entry's dates; an owner entry with another role that resolves
-     * gets that role and the implicit owner responsibility as well.
+     * {@code info.team.members} ends up on that role and is still open (no {@code dateOut}, or a {@code dateOut} not
+     * reached yet). An owner entry whose role is missing or does not resolve falls back to the {@code defaultRoleUuid}
+     * role with the entry's dates; an owner entry with another role that resolves gets that role and the implicit
+     * owner responsibility as well. An ended owner entry is reconciled (its responsibility is closed) and the implicit
+     * owner responsibility is assigned as well.
      * <p>
-     * Add-only: responsibilities are created, and closed only on an explicit {@code dateOut}.
+     * Add-only: responsibilities are created, reopened or extended, and closed only on an explicit {@code dateOut}.
      */
     private void assignResponsibilitiesToDataProduct(BDDataProductRes blindataDataProduct) {
         Info info = odmOutboundPort.getDataProductInfo();
@@ -169,6 +172,13 @@ class DataProductUpload implements UseCase {
             getUseCaseLogger().warn(String.format("[#210] %s Impossible to assign responsibility on data product: %s, team member: %s has an invalid date: %s (expected YYYY-MM-DD).", USE_CASE_PREFIX, fqn, username, e.getParsedString()));
             return;
         }
+        if (dateIn != null && dateOut != null && !dateOut.isAfter(dateIn)) {
+            // dateOut is exclusive: equal dates are an empty membership
+            getUseCaseLogger().warn(String.format("[#210] %s Impossible to assign responsibility on data product: %s, team member: %s has dateOut: %s not after dateIn: %s.", USE_CASE_PREFIX, fqn, username, dateOut, dateIn));
+            return;
+        }
+        Date startDate = toDate(dateIn);
+        Date endDate = toDate(dateOut);
         Optional<BDShortUserRes> blindataUser = blindataOutboundPort.findUser(username);
         if (blindataUser.isEmpty()) {
             getUseCaseLogger().warn(String.format("[#76] %s Impossible to assign responsibility on data product: %s, user: %s not found on Blindata.", USE_CASE_PREFIX, fqn, username));
@@ -177,13 +187,15 @@ class DataProductUpload implements UseCase {
             }
             return;
         }
+        // an ended entry does not stand for the current owner: the implicit owner responsibility is still assigned
+        boolean openAtNow = endDate == null || endDate.after(Date.from(clock.instant()));
         BDStewardshipRoleRes role = owner != null
-                ? resolveOwnerMemberRole(username, member.getRole(), owner, resolvedRoles)
+                ? resolveOwnerMemberRole(username, member.getRole(), owner, openAtNow, resolvedRoles)
                 : resolveMemberRole(username, member.getRole().trim(), resolvedRoles);
         if (role == null) {
             return;
         }
-        reconcileResponsibility(blindataDataProduct, blindataUser.get(), role, username, toDate(dateIn), toDate(dateOut));
+        reconcileResponsibility(blindataDataProduct, blindataUser.get(), role, username, startDate, endDate);
     }
 
     /**
@@ -202,14 +214,17 @@ class DataProductUpload implements UseCase {
      * The stewardship role of an owner entry: its role when it resolves, otherwise the default owner role
      * ({@code defaultRoleUuid}). The fallback is local to this entry: it is not stored in the role cache shared with
      * the other members. Returns {@code null} after a {@code [#77]} warning when the default owner role is not found.
+     *
+     * @param openAtNow the entry has no {@code dateOut}, or one not reached yet: only then does an entry on the default
+     *                  owner role replace the implicit owner responsibility
      */
-    private BDStewardshipRoleRes resolveOwnerMemberRole(String username, String descriptorRole, OwnerMembership owner, Map<String, RoleResolution> resolvedRoles) {
+    private BDStewardshipRoleRes resolveOwnerMemberRole(String username, String descriptorRole, OwnerMembership owner, boolean openAtNow, Map<String, RoleResolution> resolvedRoles) {
         String fqn = odmOutboundPort.getDataProductInfo().getFullyQualifiedName();
         if (StringUtils.hasText(descriptorRole)) {
             String role = descriptorRole.trim();
             RoleResolution roleResolution = resolvedRoles.computeIfAbsent(role.toLowerCase(Locale.ROOT), k -> resolveStewardshipRole(role));
             if (roleResolution.role != null) {
-                if (Objects.equals(roleResolution.role.getUuid(), blindataOutboundPort.getDefaultRoleUuid())) {
+                if (openAtNow && Objects.equals(roleResolution.role.getUuid(), blindataOutboundPort.getDefaultRoleUuid())) {
                     owner.onDefaultRole = true;
                 }
                 return roleResolution.role;
@@ -218,31 +233,44 @@ class DataProductUpload implements UseCase {
         } else {
             getUseCaseLogger().info(String.format("%s Data product: %s owner: %s is listed in the team members without a role: the default owner role is assigned.", USE_CASE_PREFIX, fqn, username));
         }
-        owner.onDefaultRole = true;
+        if (openAtNow) {
+            owner.onDefaultRole = true;
+        }
         return findDefaultOwnerRole();
     }
 
     /**
      * Creates the responsibility of the user with the role when none is active, or closes the active one when the
-     * descriptor gives an end date. Never deletes a responsibility.
+     * descriptor gives an end date. When none is active and an ended one starts at the same instant as the descriptor's
+     * start date, that one is reopened (no end date) or extended (later end date) instead of creating an overlapping
+     * one. Never deletes a responsibility.
      */
     private void reconcileResponsibility(BDDataProductRes blindataDataProduct, BDShortUserRes user, BDStewardshipRoleRes role, String username, Date startDate, Date endDate) {
         String fqn = odmOutboundPort.getDataProductInfo().getFullyQualifiedName();
         String roleName = StringUtils.hasText(role.getName()) ? role.getName() : role.getUuid();
         // Compared with the start of dateOut in the configured zone: a responsibility is ended from that instant
         Date now = Date.from(clock.instant());
+        // All the responsibilities of the user with the role on the data product, ended ones included.
         // A data product without uuid (dry run of a creation) has no responsibilities yet
         List<BDStewardshipResponsibilityRes> existing = StringUtils.hasText(blindataDataProduct.getUuid())
-                ? blindataOutboundPort.findDataProductResponsibilities(user.getUuid(), role.getUuid(), blindataDataProduct.getUuid())
+                ? Optional.ofNullable(blindataOutboundPort.findDataProductResponsibilities(user.getUuid(), role.getUuid(), blindataDataProduct.getUuid()))
+                        .orElse(Collections.emptyList()).stream().filter(Objects::nonNull).toList()
                 : Collections.emptyList();
-        List<BDStewardshipResponsibilityRes> active = (existing == null ? Collections.<BDStewardshipResponsibilityRes>emptyList() : existing).stream()
-                .filter(Objects::nonNull)
+        List<BDStewardshipResponsibilityRes> active = existing.stream()
                 .filter(r -> r.getEndDate() == null || r.getEndDate().after(now))
                 .toList();
 
         if (endDate == null) {
             if (!active.isEmpty()) {
                 getUseCaseLogger().info(String.format("%s Responsibility on data product: %s for the user: %s with role: %s is already present on Blindata.", USE_CASE_PREFIX, fqn, username, roleName));
+                return;
+            }
+            Optional<BDStewardshipResponsibilityRes> ended = endedWithSameStart(existing, startDate, now);
+            if (ended.isPresent()) {
+                Date previousEnd = ended.get().getEndDate();
+                ended.get().setEndDate(null);
+                blindataOutboundPort.updateDataProductResponsibility(ended.get());
+                getUseCaseLogger().info(String.format("%s Responsibility on data product: %s for the user: %s with role: %s, ended on: %s, reopened on Blindata.", USE_CASE_PREFIX, fqn, username, roleName, toLocalDate(previousEnd)));
                 return;
             }
             blindataOutboundPort.createDataProductResponsibility(role, user, blindataDataProduct, startDate != null ? startDate : now, null);
@@ -265,12 +293,40 @@ class DataProductUpload implements UseCase {
             }
             return;
         }
-        if (active.isEmpty() && endDate.after(now)) {
-            blindataOutboundPort.createDataProductResponsibility(role, user, blindataDataProduct, startDate != null ? startDate : now, endDate);
-            getUseCaseLogger().info(String.format("%s Assigned responsibility on data product: %s for the user: %s with role: %s until: %s on Blindata.", USE_CASE_PREFIX, fqn, username, roleName, toLocalDate(endDate)));
-            return;
+        if (active.isEmpty()) {
+            Optional<BDStewardshipResponsibilityRes> ended = endedWithSameStart(existing, startDate, now);
+            if (ended.isPresent()) {
+                Date previousEnd = ended.get().getEndDate();
+                if (previousEnd.before(endDate)) {
+                    ended.get().setEndDate(endDate);
+                    blindataOutboundPort.updateDataProductResponsibility(ended.get());
+                    getUseCaseLogger().info(String.format("%s Responsibility on data product: %s for the user: %s with role: %s, ended on: %s, extended to end on: %s on Blindata.", USE_CASE_PREFIX, fqn, username, roleName, toLocalDate(previousEnd), toLocalDate(endDate)));
+                } else {
+                    getUseCaseLogger().info(String.format("%s Responsibility on data product: %s for the user: %s with role: %s ended on: %s, nothing to assign.", USE_CASE_PREFIX, fqn, username, roleName, toLocalDate(previousEnd)));
+                }
+                return;
+            }
+            if (endDate.after(now)) {
+                blindataOutboundPort.createDataProductResponsibility(role, user, blindataDataProduct, startDate != null ? startDate : now, endDate);
+                getUseCaseLogger().info(String.format("%s Assigned responsibility on data product: %s for the user: %s with role: %s until: %s on Blindata.", USE_CASE_PREFIX, fqn, username, roleName, toLocalDate(endDate)));
+                return;
+            }
         }
         getUseCaseLogger().info(String.format("%s Responsibility on data product: %s for the user: %s with role: %s ended on: %s, nothing to assign.", USE_CASE_PREFIX, fqn, username, roleName, toLocalDate(endDate)));
+    }
+
+    /**
+     * The ended responsibility (end date reached at {@code now}) that starts at the same instant as {@code startDate},
+     * the latest ending one when there are several. Empty when {@code startDate} is {@code null}.
+     */
+    private static Optional<BDStewardshipResponsibilityRes> endedWithSameStart(List<BDStewardshipResponsibilityRes> responsibilities, Date startDate, Date now) {
+        if (startDate == null) {
+            return Optional.empty();
+        }
+        return responsibilities.stream()
+                .filter(r -> r.getEndDate() != null && !r.getEndDate().after(now))
+                .filter(r -> r.getStartDate() != null && r.getStartDate().getTime() == startDate.getTime())
+                .max(Comparator.comparing(BDStewardshipResponsibilityRes::getEndDate));
     }
 
     /**
@@ -400,7 +456,7 @@ class DataProductUpload implements UseCase {
      * responsibility.
      */
     private static final class OwnerMembership {
-        // an owner entry ended up on the defaultRoleUuid role (resolved or by fallback)
+        // an owner entry still open at now ended up on the defaultRoleUuid role (resolved or by fallback)
         private boolean onDefaultRole;
         // the owner is not a Blindata user, already reported as [#76]
         private boolean userNotFound;
