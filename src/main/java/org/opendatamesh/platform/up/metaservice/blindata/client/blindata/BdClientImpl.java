@@ -38,6 +38,8 @@ import java.util.Optional;
 public class BdClientImpl implements BdDataProductClient, BdStewardshipClient, BdUserClient, BdPolicyEvaluationResultClient, BdSemanticLinkingClient, BdQualityClient, BdProbesClient, BdIssueCampaignClient, BdGovernancePolicyClient, BdGovernancePolicySuiteClient, BdGovernancePolicyImplementationClient, BdMarketplaceAccessRequestsUploadResultClient, BdSystemClient {
 
     public static final int MAX_RESOLVE_FIELDS_BATCH_SIZE = 500;
+    private static final int MAX_RESPONSIBILITIES_PAGE_SIZE = 100;
+    private static final int MAX_ROLES_PAGE_SIZE = 100;
 
     private final BdCredentials credentials;
     private final BdDataProductConfig dataProductClientConfig;
@@ -245,21 +247,57 @@ public class BdClientImpl implements BdDataProductClient, BdStewardshipClient, B
     }
 
     @Override
-    public Optional<BDStewardshipResponsibilityRes> getActiveResponsibility(String userUuid, String resourceIdentifier) throws BlindataClientException, BlindataClientResourceMappingException {
+    public List<BDStewardshipResponsibilityRes> getDataProductResponsibilities(String userUuid, String roleUuid, String resourceIdentifier) throws BlindataClientException, BlindataClientResourceMappingException {
         try {
             BDStewardshipResponsibilitySearchOptions filters = new BDStewardshipResponsibilitySearchOptions();
-            filters.setResourceIdentifier(resourceIdentifier);
             filters.setUserUuid(userUuid);
-            filters.setRoleUuid(credentials.getRoleUuid());
-            filters.setEndDateIsNull(true);
+            filters.setStewardshipRoleUuid(roleUuid);
+            filters.setResourceType("DATA_PRODUCT");
+            filters.setResourceIdentifier(resourceIdentifier);
 
             return restUtils.getPage(
                     String.format("%s/api/v1/stewardship/responsibilities", credentials.getBlindataUrl()),
                     null,
-                    PageRequest.ofSize(1),
+                    PageRequest.ofSize(MAX_RESPONSIBILITIES_PAGE_SIZE),
                     filters,
                     BDStewardshipResponsibilityRes.class
-            ).stream().findFirst();
+            ).getContent();
+        } catch (ClientException e) {
+            throw new BlindataClientException(e.getCode(), e.getResponseBody());
+        } catch (ClientResourceMappingException e) {
+            throw new BlindataClientResourceMappingException(e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public BDStewardshipResponsibilityRes updateResponsibility(BDStewardshipResponsibilityRes responsibilityRes) throws BlindataClientException, BlindataClientResourceMappingException {
+        try {
+            return restUtils.put(
+                    String.format("%s/api/v1/stewardship/responsibilities/{id}", credentials.getBlindataUrl()),
+                    null,
+                    responsibilityRes.getSequenceId(),
+                    responsibilityRes,
+                    BDStewardshipResponsibilityRes.class
+            );
+        } catch (ClientException e) {
+            throw new BlindataClientException(e.getCode(), e.getResponseBody());
+        } catch (ClientResourceMappingException e) {
+            throw new BlindataClientResourceMappingException(e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<BDStewardshipRoleRes> searchRoles(String search) throws BlindataClientException, BlindataClientResourceMappingException {
+        try {
+            BDStewardshipRoleSearchOptions filters = new BDStewardshipRoleSearchOptions();
+            filters.setSearch(search);
+            return restUtils.getPage(
+                    String.format("%s/api/v1/stewardship/roles", credentials.getBlindataUrl()),
+                    null,
+                    PageRequest.ofSize(MAX_ROLES_PAGE_SIZE),
+                    filters,
+                    BDStewardshipRoleRes.class
+            ).getContent();
         } catch (ClientException e) {
             throw new BlindataClientException(e.getCode(), e.getResponseBody());
         } catch (ClientResourceMappingException e) {
@@ -316,6 +354,28 @@ public class BdClientImpl implements BdDataProductClient, BdStewardshipClient, B
                     BDShortUserRes.class
             ).stream().findFirst();
         } catch (ClientException e) {
+            throw new BlindataClientException(e.getCode(), e.getResponseBody());
+        } catch (ClientResourceMappingException e) {
+            throw new BlindataClientResourceMappingException(e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public Optional<BDTeamRes> getTeam(String code) throws BlindataClientException, BlindataClientResourceMappingException {
+        if (!StringUtils.hasText(code)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(restUtils.get(
+                    String.format("%s/api/v1/teams/{id}", credentials.getBlindataUrl()),
+                    null,
+                    code,
+                    BDTeamRes.class
+            ));
+        } catch (ClientException e) {
+            if (e.getCode() == 404) {
+                return Optional.empty();
+            }
             throw new BlindataClientException(e.getCode(), e.getResponseBody());
         } catch (ClientResourceMappingException e) {
             throw new BlindataClientResourceMappingException(e.getMessage(), e);

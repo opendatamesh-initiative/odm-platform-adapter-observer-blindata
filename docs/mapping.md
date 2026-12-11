@@ -8,6 +8,7 @@ seamless integration between descriptor structures and the Blindata environment.
 * [Mapping Data Product Descriptor into Blindata](#mapping-data-product-descriptor-into-blindata)
     * [Overview](#overview)
     * [DataProductVersion.Info](#dataproductversioninfo)
+        * [Team and responsibilities](#team-and-responsibilities)
     * [Ports](#ports)
         * [Input port dependency](#input-port-dependency)
     * [Promises.Platform](#promisesplatform)
@@ -72,9 +73,95 @@ The `info` section of the data product descriptor is mapped into Blindata Data P
 | `info.version`                                     | `dataProduct.version`              | ️         | Defaults to `"0.0.0"` `productStatus="DRAFT"` if missing                                                            |
 | `info.description`                                 | `dataProduct.description`          |           |                                                                                                                     |
 | `info.x-productType`                               | `dataProduct.productType`          |           | Only textual values; others are logged and skipped                                                                  |
+| `info.team.id` (DPDS 1.1)                          | `dataProduct.teamCode`             |           | The Blindata team code, no mapping. Set only if the team exists on Blindata, else `[#207]` and the team is unchanged. Applied before domain team inheritance. See [Team and responsibilities](#team-and-responsibilities) |
 | Blindata domain team (looked up by `info.domain`)   | `dataProduct.teamCode`             |           | Applied according to `blindata.dataProducts.domainTeamInheritance`; never cleared; stored team preserved on update |
+| `info.owner.id`                                    | stewardship responsibility         | ✔️        | User with the `blindata.roleUuid` role, unless the owner is listed in `info.team.members` |
+| `info.team.members[]` (DPDS 1.1)                   | stewardship responsibilities       |           | One responsibility per member: `username` → user, `role` → stewardship role, `dateIn` → `startDate`, `dateOut` → `endDate`. See [Team and responsibilities](#team-and-responsibilities) |
 | `info.contactPoints`                               | `dataProduct.additionalProperties` |           | Serialized as JSON and stored under the fixed key `contactPoints` in `additionalProperties`.                        |
 | `info._model extension properties matching regex_` | `dataProduct.additionalProperties` |           | Keys matching the configured regex on the application properties `blindata.dataProducts.additionalPropertiesRegex`. |
+
+### Team and responsibilities
+
+DPDS 1.1.0 adds an optional `info.team` object (same structure as the ODCS / ODPS `team`). `info.owner` is unchanged
+and still required.
+
+```yaml
+info:
+  owner:
+    id: john.doe@company.com
+  team:
+    id: sales-analytics            # Blindata team code
+    name: Sales Analytics          # display only, not mapped
+    members:
+      - username: jane.smith@company.com
+        role: data steward
+        dateIn: 2026-01-10
+      - username: alex.brown@company.com
+        role: technical owner
+        dateOut: 2026-06-30
+```
+
+| Descriptor field                         | Blindata                                   | Behaviour                                                                                                                                          |
+|------------------------------------------|--------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `team.id`                                | `dataProduct.teamCode`                     | Looked up with `GET /api/v1/teams/{code}`. Found: set, before domain team inheritance (`IF_MISSING` keeps it, `ALWAYS` replaces it with the domain team). Not found: `[#207]`, team unchanged (on update, the stored team). No `team`: as before. |
+| `members[].username`                     | responsibility user                        | Looked up as `owner.id`. Unknown user: `[#76]`, member skipped.                                                                                   |
+| `members[].role`                         | responsibility stewardship role            | See role resolution below. No role: `[#208]`; unresolved: `[#209]`; member skipped. The owner's entries fall back to the `blindata.roleUuid` role instead (see below). |
+| `members[].dateIn`                       | `startDate`                                | `YYYY-MM-DD`, start of that day in `blindata.dataProducts.timeZone` (default: the JVM zone). Defaults to now. Invalid date: `[#210]`, member skipped. |
+| `members[].dateOut`                      | `endDate`                                  | `YYYY-MM-DD`, exclusive: the first day the member is no longer on the team. `endDate` is the start of that day in `blindata.dataProducts.timeZone`. Closes the responsibility (see below). With a `dateIn`, it must be after it: equal (an empty membership) or earlier gives `[#210]`, member skipped. |
+| `owner`                                  | responsibility with the `blindata.roleUuid` role | Implicit member with no dates, as before (`[#76]`, `[#77]`), unless one of its member entries still open ends up on the `blindata.roleUuid` role (see below). |
+| `team.name`, `team.description`, `members[].name`, `replacedByUsername`, `description`, tags, custom properties | — | Not mapped. |
+
+**Role resolution** (each descriptor role, case-insensitive):
+
+1. `blindata.dataProducts.roleMapping`: the stewardship role UUID mapped to the role. Keys are compared ignoring case
+   and every character other than letters, digits, `-` and `.`, so `data steward`, `Data Steward` and `datasteward`
+   are the same key.
+2. Otherwise, when `blindata.dataProducts.roleMatchByName` is `true` (default), the stewardship role whose name equals
+   the role (`GET /api/v1/stewardship/roles?search=`). Among roles with the same name, one that can be assigned to data
+   products (`resources` contains `DATA_PRODUCT`) is chosen; roles that cannot are ignored.
+3. Otherwise `[#209]`.
+
+**The owner in `members`** (`username` equal to `owner.id`, case-insensitive):
+
+- An entry whose role is missing or unresolved (no mapping, no stewardship role with that name, mapped role not
+  found, or not assignable to data products) gets the `blindata.roleUuid` role with that entry's `dateIn` / `dateOut`,
+  logged at info level, with no `[#208]` / `[#209]`. This is the case of `role: owner` written by the CLI template
+  with the default empty `roleMapping`. The fallback applies to the owner only: other members with the same role still
+  get `[#209]`.
+- The implicit owner responsibility is skipped only when one of the owner's entries ends up on the
+  `blindata.roleUuid` role (resolved or by the fallback) **and** is still open: no `dateOut`, or a `dateOut` not
+  reached yet. An ended entry (past `dateOut`) is reconciled as usual, so its responsibility is closed, and the current
+  owner then gets the implicit one (from now, no end date). An entry skipped with `[#210]` (invalid dates) does not
+  count either. An owner listed only with other roles that resolve (e.g. `Data Steward`) gets those responsibilities
+  **and** the implicit one.
+
+**Reconciliation** for each member and the implicit owner, per user **and** role (responsibilities of the same user with
+other roles are not considered). A responsibility is active when it has no end date or ends in the future. Dates are
+days in `blindata.dataProducts.timeZone` (default: the JVM zone); `dateOut` is exclusive, so a member with
+`dateOut: 2026-06-30` is ended from 2026-06-30 00:00 in that zone and "in the past" means on or after that instant.
+
+| Descriptor                              | Active responsibility on Blindata | Result                                                    |
+|-----------------------------------------|-----------------------------------|-----------------------------------------------------------|
+| no `dateOut`                            | none                              | created, `startDate` = `dateIn` or now                    |
+| no `dateOut`                            | yes                               | kept unchanged                                            |
+| `dateOut` set                           | yes, started on or before `dateOut` | `endDate` set to `dateOut` (`PUT /api/v1/stewardship/responsibilities/{sequenceId}`) |
+| `dateOut` in the future                 | none                              | created with `startDate` = `dateIn` or now and `endDate` = `dateOut` |
+| `dateOut` in the past                   | none                              | nothing                                                   |
+
+When there is no active responsibility but an ended one starts at the same instant as `dateIn` (the same day in
+`blindata.dataProducts.timeZone`), that one is reused instead of creating an overlapping one: with no `dateOut` it is
+reopened (`endDate` removed), with a `dateOut` later than its `endDate` it is extended to `dateOut` (also when that
+`dateOut` is in the past), with the same or an earlier `dateOut` it is left as is. Both are a
+`PUT /api/v1/stewardship/responsibilities/{sequenceId}`, logged at info level. Without a `dateIn` (and for the implicit
+owner) nothing is reopened: a new responsibility starting now is created as in the table. The lookup
+(`GET /api/v1/stewardship/responsibilities` by user, role and data product) returns ended responsibilities too.
+
+The observer is add-only: it never deletes a responsibility and never closes one because its user is no longer in the
+descriptor. To remove someone, set `dateOut`, or close the responsibility in Blindata. Removing a `dateOut` (or moving
+it later) reopens or extends the closed responsibility that starts on the member's `dateIn`; without a `dateIn` a new
+responsibility is created from now.
+
+Quality issues are unchanged: when a check has no `issueOwner`, the assignee is `info.owner.id`.
 
 ### Additional Property: Contact Points
 

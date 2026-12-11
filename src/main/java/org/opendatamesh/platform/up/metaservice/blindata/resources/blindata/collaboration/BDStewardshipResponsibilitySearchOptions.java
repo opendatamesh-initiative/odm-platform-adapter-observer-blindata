@@ -1,10 +1,13 @@
 package org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration;
 
+/**
+ * Query parameters of {@code GET /api/v1/stewardship/responsibilities}. Field names are the API parameter names.
+ */
 public class BDStewardshipResponsibilitySearchOptions {
     private String userUuid;
+    private String stewardshipRoleUuid;
+    private String resourceType;
     private String resourceIdentifier;
-    private String roleUuid;
-    private Boolean endDateIsNull;
 
     public String getUserUuid() {
         return userUuid;
@@ -14,27 +17,27 @@ public class BDStewardshipResponsibilitySearchOptions {
         this.userUuid = userUuid;
     }
 
+    public String getStewardshipRoleUuid() {
+        return stewardshipRoleUuid;
+    }
+
+    public void setStewardshipRoleUuid(String stewardshipRoleUuid) {
+        this.stewardshipRoleUuid = stewardshipRoleUuid;
+    }
+
+    public String getResourceType() {
+        return resourceType;
+    }
+
+    public void setResourceType(String resourceType) {
+        this.resourceType = resourceType;
+    }
+
     public String getResourceIdentifier() {
         return resourceIdentifier;
     }
 
     public void setResourceIdentifier(String resourceIdentifier) {
         this.resourceIdentifier = resourceIdentifier;
-    }
-
-    public String getRoleUuid() {
-        return roleUuid;
-    }
-
-    public void setRoleUuid(String roleUuid) {
-        this.roleUuid = roleUuid;
-    }
-
-    public Boolean getEndDateIsNull() {
-        return endDateIsNull;
-    }
-
-    public void setEndDateIsNull(Boolean endDateIsNull) {
-        this.endDateIsNull = endDateIsNull;
     }
 }

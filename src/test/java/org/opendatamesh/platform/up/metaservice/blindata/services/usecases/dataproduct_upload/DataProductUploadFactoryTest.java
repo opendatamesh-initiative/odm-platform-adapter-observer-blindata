@@ -17,6 +17,7 @@ import org.opendatamesh.platform.up.metaservice.blindata.client.blindata.BdDataP
 import org.opendatamesh.platform.up.metaservice.blindata.client.blindata.BdStewardshipClient;
 import org.opendatamesh.platform.up.metaservice.blindata.client.blindata.BdUserClient;
 import org.opendatamesh.platform.up.metaservice.blindata.configurations.BdDataProductConfig;
+import org.opendatamesh.platform.up.metaservice.blindata.configurations.BdDataProductResponsibilitiesConfig;
 import org.opendatamesh.platform.up.metaservice.blindata.services.usecases.exceptions.UseCaseInitException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -34,6 +35,8 @@ class DataProductUploadFactoryTest {
     private BdStewardshipClient bdStewardshipClient;
     @Mock
     private BdDataProductConfig dataProductConfig;
+    @Mock
+    private BdDataProductResponsibilitiesConfig responsibilitiesConfig;
 
     @InjectMocks
     private DataProductUploadFactory factory;

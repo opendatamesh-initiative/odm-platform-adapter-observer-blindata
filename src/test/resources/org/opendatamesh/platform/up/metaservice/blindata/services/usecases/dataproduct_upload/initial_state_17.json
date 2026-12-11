@@ -1,0 +1,65 @@
+{
+  "_comment": "DPDS 1.1 team. Data product on Blindata with team-a. Team sales-analytics exists. Owner not listed in members. 'Data Steward' mapped by roleMapping, 'technical owner' matched by name (two roles named Technical Owner, one not applicable to data products). No responsibilities yet. Mode OFF.",
+  "dataProductInfo": {
+    "fullyQualifiedName": "FQN",
+    "entityType": "source-aligned",
+    "name": "test-dp",
+    "version": "1.0.0",
+    "displayName": "Test Dp",
+    "description": "Description",
+    "domain": "Test Domain",
+    "owner": {
+      "id": "john.doe@company.com"
+    },
+    "team": {
+      "id": "sales-analytics",
+      "name": "Sales Analytics",
+      "members": [
+        {
+          "username": "jane.smith@company.com",
+          "role": "Data Steward",
+          "dateIn": "2026-01-10"
+        },
+        {
+          "username": "alex.brown@company.com",
+          "role": "technical owner"
+        }
+      ]
+    }
+  },
+  "existentDataProduct": {
+    "uuid": "dataProductUuid",
+    "teamCode": "team-a"
+  },
+  "users": [
+    {"uuid": "john-uuid", "username": "john.doe@company.com"},
+    {"uuid": "jane-uuid", "username": "jane.smith@company.com"},
+    {"uuid": "alex-uuid", "username": "alex.brown@company.com"}
+  ],
+  "teams": [
+    {"code": "sales-analytics", "name": "Sales Analytics"}
+  ],
+  "defaultRoleUuid": "owner-role-uuid",
+  "dataProductRole": {
+    "uuid": "owner-role-uuid",
+    "name": "Owner",
+    "resources": [{"resourceType": "DATA_PRODUCT", "canWrite": true}]
+  },
+  "roleMapping": {
+    "datasteward": "steward-role-uuid"
+  },
+  "stewardshipRoles": [
+    {"uuid": "owner-role-uuid", "name": "Owner", "resources": [{"resourceType": "DATA_PRODUCT", "canWrite": true}]},
+    {"uuid": "steward-role-uuid", "name": "Data Steward", "resources": [{"resourceType": "DATA_PRODUCT", "canWrite": true}]},
+    {"uuid": "tech-system-role-uuid", "name": "Technical Owner", "resources": [{"resourceType": "SYSTEM", "canWrite": true}]},
+    {"uuid": "tech-role-uuid", "name": "Technical Owner", "resources": [{"resourceType": "DATA_PRODUCT", "canWrite": true}]},
+    {"uuid": "tech-lead-role-uuid", "name": "Technical Owner Lead", "resources": [{"resourceType": "DATA_PRODUCT", "canWrite": true}]}
+  ],
+  "responsibilities": [],
+  "dataProductDomain": {
+    "uuid": "domainUuid",
+    "name": "Test Domain",
+    "teamCode": "dom-team"
+  },
+  "domainTeamInheritanceMode": "OFF"
+}

@@ -6,6 +6,10 @@ import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.prod
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDShortUserRes;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDStewardshipResponsibilityRes;
 import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDStewardshipRoleRes;
+import org.opendatamesh.platform.up.metaservice.blindata.resources.blindata.collaboration.BDTeamRes;
+
+import java.util.List;
+import java.util.Map;
 
 public class DataProductUploadInitialState {
     private Info dataProductInfo;
@@ -17,8 +21,72 @@ public class DataProductUploadInitialState {
     private BDDataProductDomainRes dataProductDomain;
     private String domainTeamInheritanceMode;
     private boolean missingDomainBlocksPublication;
+    // DPDS 1.1 team: when null, the mock falls back to the single user / responsibility fields above
+    private List<BDShortUserRes> users;
+    private List<BDTeamRes> teams;
+    private List<BDStewardshipRoleRes> stewardshipRoles;
+    private List<BDStewardshipResponsibilityRes> responsibilities;
+    private Map<String, String> roleMapping;
+    private Boolean roleMatchByName;
+    private String timeZone;
 
     public DataProductUploadInitialState() {
+    }
+
+    public List<BDShortUserRes> getUsers() {
+        return users;
+    }
+
+    public void setUsers(List<BDShortUserRes> users) {
+        this.users = users;
+    }
+
+    public List<BDTeamRes> getTeams() {
+        return teams;
+    }
+
+    public void setTeams(List<BDTeamRes> teams) {
+        this.teams = teams;
+    }
+
+    public List<BDStewardshipRoleRes> getStewardshipRoles() {
+        return stewardshipRoles;
+    }
+
+    public void setStewardshipRoles(List<BDStewardshipRoleRes> stewardshipRoles) {
+        this.stewardshipRoles = stewardshipRoles;
+    }
+
+    public List<BDStewardshipResponsibilityRes> getResponsibilities() {
+        return responsibilities;
+    }
+
+    public void setResponsibilities(List<BDStewardshipResponsibilityRes> responsibilities) {
+        this.responsibilities = responsibilities;
+    }
+
+    public Map<String, String> getRoleMapping() {
+        return roleMapping;
+    }
+
+    public void setRoleMapping(Map<String, String> roleMapping) {
+        this.roleMapping = roleMapping;
+    }
+
+    public String getTimeZone() {
+        return timeZone;
+    }
+
+    public void setTimeZone(String timeZone) {
+        this.timeZone = timeZone;
+    }
+
+    public Boolean getRoleMatchByName() {
+        return roleMatchByName;
+    }
+
+    public void setRoleMatchByName(Boolean roleMatchByName) {
+        this.roleMatchByName = roleMatchByName;
     }
 
     public Info getDataProductInfo() {
