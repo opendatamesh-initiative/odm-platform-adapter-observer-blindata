@@ -11,6 +11,10 @@ seamless integration between descriptor structures and the Blindata environment.
         * [Team and responsibilities](#team-and-responsibilities)
     * [Ports](#ports)
         * [Input port dependency](#input-port-dependency)
+    * [Additional Properties](#additional-properties)
+        * [Extension fields matched by the regex](#extension-fields-matched-by-the-regex)
+        * [Schema annotations](#schema-annotations)
+        * [Additional properties example](#additional-properties-example)
     * [Promises.Platform](#promisesplatform)
         * [Defaults and extraction rules](#defaults-and-extraction-rules)
         * [Worked example](#worked-example)
@@ -32,12 +36,14 @@ seamless integration between descriptor structures and the Blindata environment.
             * [From Avro to Physical Fields](#from-avro-to-physical-fields)
             * [From Json Schema to Physical Fields](#from-json-schema-to-physical-fields)
     * [Semantic Linking](#semantic-linking)
+        * [How concepts are linked to the table](#how-concepts-are-linked-to-the-table)
         * [Simple Example](#simple-example)
         * [Using Cross Relations](#using-cross-relations)
         * [Using Inverse Relations](#using-inverse-relations)
         * [Using Nested Relations](#using-nested-relations)
         * [Cross-Namespace Relations](#cross-namespace-relations)
         * [Complete Example: Customer Payment System](#complete-example-customer-payment-system)
+        * [Full example: table definition with semantics](#full-example-table-definition-with-semantics)
 * [Examples](#examples)
     * [Datastore Api Example](#datastore-api-example)
     * [Async Api](#async-api)
@@ -230,6 +236,130 @@ The application extracts the system name from the combined string using the rege
 The default is `blindata:systems:(.+)`. When that pattern has a capturing group, the first group is the system name;
 otherwise the entire match is used. This property is not applied to `promises.platform`. Platform system name and
 technology are mapped separately; see [Promises.Platform](#promisesplatform).
+
+## Additional Properties
+
+Additional properties are the name/value pairs shown on a Blindata object next to its standard fields. The observer fills
+them from two kinds of descriptor content:
+
+1. **Extension fields**: keys that are not part of the descriptor model, selected and renamed by a configurable regex.
+2. **Known fields and schema annotations**: a fixed list of fields that have no dedicated Blindata field, always mapped
+   under a fixed name. The regex does not apply to them.
+
+| Descriptor object                                       | Blindata object | Extension fields (regex) | Fixed names                                                 |
+|---------------------------------------------------------|-----------------|--------------------------|-------------------------------------------------------------|
+| `info`                                                  | Data product    | ✔️                       | `contactPoints`                                             |
+| `ports[]` (input and output ports)                      | Port            | ✔️                       | `sloDescription`, `deprecationPolicy`                       |
+| `schema.tables[n].definition` (Datastore API)           | Physical entity | ✔️                       | See [Schema annotations](#schema-annotations)               |
+| `schema.tables[n].definition.properties.<key>` (Datastore API) | Physical field | ✔️                 | See [Schema annotations](#schema-annotations)               |
+| Message payload properties (Async API, JSON Schema)      | Physical field  | - (every extra key, name unchanged) | `REQUIRED`                                       |
+| `quality[].customProperties` and `issuePolicies[]`      | Quality check, issue template | - (fixed prefix `blindataCustomProp-`) | See [Quality Checks](#quality-checks) and [Issue Policies](#issue-policies) |
+
+### Extension fields matched by the regex
+
+One regex, `blindata.dataProducts.additionalPropertiesRegex`, is used at the four levels marked ✔️ above. The default is
+`\bx-([\S]+)`. For each extension key of the object:
+
+1. The regex is searched in the key. A key that does not match is ignored.
+2. The **first capture group** becomes the additional property name, so the regex must contain one. With the default,
+   `x-costCenter` becomes `costCenter`.
+3. The value is converted as follows:
+
+| Value in the descriptor | Additional properties created                                  |
+|-------------------------|----------------------------------------------------------------|
+| String                  | One, with the text as is                                       |
+| Number, boolean, object | One, with the JSON text (for example `42`, `true`, `{"a":1}`)  |
+| Array                   | One per element, all with the same name                        |
+
+Notes:
+
+- The regex only sees keys that are not part of the model. Matching it against a known field such as `displayName` has no
+  effect.
+- In `info`, keys starting with `x-productType` are skipped: `x-productType` sets `dataProduct.productType`.
+- With the default regex, an input port's `x-dependsOn` also matches, so it creates a `dependsOn` additional property as
+  well as the [dependency](#input-port-dependency). `dependsOn` without the prefix does not.
+- An empty regex turns the extraction off. An invalid regex is logged as a warning and no extension field is extracted.
+
+Configuration key:
+[Additional Properties Extraction](configuration/blindata-configurations.md#additional-properties-extraction).
+
+### Schema annotations
+
+In a Datastore API table definition, these annotations are always stored as additional properties, when present:
+
+| Level           | Annotations stored under the same name                                                                 | Annotations stored under another name |
+|-----------------|--------------------------------------------------------------------------------------------------------|---------------------------------------|
+| Physical entity | `status`, `tags`, `domain`, `contactPoints`, `scope`, `externalDocs`                                   | -                                     |
+| Physical field  | `displayName`, `summary`, `status`, `tags`, `externalDocs`, `classificationLevel`, `isClassified`, `pattern`, `format`, `default`, `enum`, `contentEncoding`, `contentMediaType`, `minLength`, `maxLength`, `precision`, `scale`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `isUnique`, `isNullable`, `readOnly`, `writeOnly`, `partitionKeyPosition`, `clusterKeyPosition` | `required` → `isRequired`, `partitionStatus` → `isPartitionStatus`, `clusterStatus` → `isClusterStatus` |
+
+`tags` and `enum` create one additional property per element. Negative numbers are not stored.
+
+To store anything else on a table or a column, add an extension field that matches the regex.
+
+### Additional properties example
+
+With the default regex, this fragment:
+
+```json
+{
+  "info": {
+    "name": "customerPayments",
+    "x-productType": "sourceAligned",
+    "x-costCenter": "CC-042",
+    "x-consumers": ["finance", "marketing"]
+  },
+  "interfaceComponents": {
+    "outputPorts": [
+      {
+        "name": "payments",
+        "x-refresh": { "frequency": "daily" },
+        "promises": {
+          "api": {
+            "specification": "datastoreapi",
+            "specificationVersion": "1.0.0",
+            "definition": {
+              "datastoreapi": "1.0.0",
+              "schema": {
+                "tables": [
+                  {
+                    "specification": "json-schema",
+                    "specificationVersion": "1",
+                    "definition": {
+                      "name": "customer_payments",
+                      "status": "ACTIVE",
+                      "x-retentionDays": 365,
+                      "properties": {
+                        "email": {
+                          "name": "email",
+                          "isNullable": false,
+                          "tags": ["pii", "contact"],
+                          "x-masking": "hash",
+                          "sourceColumn": "EMAIL_ADDR"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+creates these additional properties:
+
+| Blindata object                     | Additional properties                                                             |
+|-------------------------------------|-----------------------------------------------------------------------------------|
+| Data product `customerPayments`     | `costCenter` = `CC-042`, `consumers` = `finance`, `consumers` = `marketing`       |
+| Port `payments`                     | `refresh` = `{"frequency":"daily"}`                                               |
+| Physical entity `customer_payments` | `status` = `ACTIVE`, `retentionDays` = `365`                                      |
+| Physical field `email`              | `isNullable` = `false`, `tags` = `pii`, `tags` = `contact`, `masking` = `hash`    |
+
+`x-productType` sets the product type instead, and `sourceColumn` is ignored because it does not match the regex.
 
 ## Promises.Platform
 
@@ -495,17 +625,11 @@ Physical fields are mapped from "properties" field inside each entity definition
 |--------------------------------------------------------------|-------------------------|--------------------------------------|-----------|
 | `schema.tables[n].definition.properties.<key>.name`          | name                    | Object name                          | ✔️        |
 | `schema.tables[n].definition.properties.<key>.physicalType`  | type                    | Physical type of the object          | -         |
-| `schema.tables[n].definition.properties.<key>.comments`      | description             | Additional comments about the object | -         |
-| `schema.tables[n].definition.properties.<key>.kind`          | add.prop                | Object type (e.g., TABULAR)          | -         |
-| `schema.tables[n].definition.properties.<key>.status`        | add.prop                | Object status (e.g., TESTING)        | -         |
-| `schema.tables[n].definition.properties.<key>.tags`          | add.prop                | Tags associated with the object      | -         |
-| `schema.tables[n].definition.properties.<key>.owner`         | add.prop                | Owner of the object                  | -         |
-| `schema.tables[n].definition.properties.<key>.domain`        | add.prop                | Domain to which the object belongs   | -         |
-| `schema.tables[n].definition.properties.<key>.contactpoints` | add.prop                | Contact points related to the object | -         |
-| `schema.tables[n].definition.properties.<key>.scope`         | add.prop                | Scope of the object (e.g., private)  | -         |
-| `schema.tables[n].definition.properties.<key>.version`       | add.prop                | Version of the object                | -         |
-| `schema.tables[n].definition.properties.<key>.displayName`   | add.prop                | Human readable name of the object    | -         |
-| `schema.tables[n].definition.properties.<key>.description`   | add.prop                | Description of the object            | -         |
+| `schema.tables[n].definition.properties.<key>.description`   | description             | Description of the object            | -         |
+| `schema.tables[n].definition.properties.<key>.ordinalPosition` | ordinalPosition       | Position of the column in the table  | -         |
+
+The other supported field annotations, and extension fields, are stored as additional properties: see
+[Additional Properties](#additional-properties).
 
 #### From JSONSchema to Blindata Quality Checks
 
@@ -781,6 +905,80 @@ and one or more concepts defined in a central enterprise ontology.
 **Note**: Before starting, ensure that all the ontology elements (concepts, attributes and relationships) are correctly
 represented in Blindata. This can also be validated by the Observer validator functionality.
 
+Semantic links are read from the `s-context` object of a Datastore API table definition
+(`schema.tables[n].definition`). `s-context` is not read from Async API definitions.
+
+| Key in `s-context` | Meaning                                                                                                          |
+|--------------------|------------------------------------------------------------------------------------------------------------------|
+| `s-base`           | Identifier of the default namespace. Mandatory.                                                                  |
+| `s-type`           | Main concept of the table, in square brackets. Mandatory.                                                        |
+| any other key      | Name of a physical field (the `name` of the property), with its semantic path, a nested object, or `null` for no link. |
+
+### How concepts are linked to the table
+
+A semantic path links a **field** to a concept attribute. The observer also links the **table** (physical entity) to
+concepts, which it derives from the same `s-context`. The table is linked to:
+
+1. the concept in the top-level `s-type`, always;
+2. the **root concept** of every field path that starts with a bracket, that is the first `[Concept]` of the path.
+
+Concepts reached through a relationship, further along the path, are linked to the field but **not** to the table. Each
+concept is linked once, however many fields use it.
+
+Paths are completed before this rule is applied:
+
+- A path that starts with `[Concept]` is absolute and is used as written.
+- Any other path is relative. At the top level it is prefixed with the table's `s-type`: with `"s-type": "[Movie]"`,
+  `director[Person].fullName` becomes `[Movie].director[Person].fullName`.
+- Inside a nested object, it is first prefixed with the nested `s-type`. If that starts with a bracket the result is
+  absolute, and its concept is linked to the table too. If it is a relationship, such as
+  `copyrightHolder[Organization]`, the result is still relative and gets the table's `s-type` in front.
+- Fields of a nested object are matched by dotted name, for example `copyright.email`.
+
+For example, with this context:
+
+```json
+{
+  "s-context": {
+    "s-base": "https://demo.blindata.io/logical/namespaces/name/filmRentalInc#",
+    "s-type": "[Movie]",
+    "movie_id": null,
+    "director_full_name": "director[Person].fullName",
+    "distributor": "[Company].distributes[Movie].uuid",
+    "copyright": {
+      "s-type": "copyrightHolder[Organization]",
+      "email": "contactPoint[ContactPoint].mail"
+    },
+    "soundtrack": {
+      "s-type": "[MusicRecording]",
+      "artist": "byArtist[MusicGroup].name",
+      "album": "[MusicAlbum].name"
+    }
+  }
+}
+```
+
+| Physical field       | Complete path                                                          | Concept linked to the table |
+|----------------------|------------------------------------------------------------------------|-----------------------------|
+| `movie_id`           | - (no link)                                                            | -                           |
+| `director_full_name` | `[Movie].director[Person].fullName`                                    | `Movie`                     |
+| `distributor`        | `[Company].distributes[Movie].uuid`                                    | `Company`                   |
+| `copyright.email`    | `[Movie].copyrightHolder[Organization].contactPoint[ContactPoint].mail` | `Movie`                    |
+| `soundtrack.artist`  | `[MusicRecording].byArtist[MusicGroup].name`                           | `MusicRecording`            |
+| `soundtrack.album`   | `[MusicAlbum].name`                                                    | `MusicAlbum`                |
+
+The table is linked to `Movie`, `Company`, `MusicRecording` and `MusicAlbum`. It is not linked to `Person`,
+`Organization`, `ContactPoint` or `MusicGroup`, which are only reached through relationships. To link one of them to the
+table, write a path that starts from it.
+
+When something cannot be resolved in Blindata, the observer logs a warning and goes on:
+
+| Not resolved                                    | Effect                                                         |
+|-------------------------------------------------|----------------------------------------------------------------|
+| `s-base` namespace, or the `s-type` concept     | No semantic link is created for the table or any of its fields |
+| Root concept of a field path, or its prefix     | That concept is not linked to the table                        |
+| Path of a field                                 | That field has no link; the table's concepts are not affected  |
+
 ### Simple Example
 
 The simplest form of semantic linking connects a field directly to a concept attribute. This is useful when the field
@@ -979,6 +1177,98 @@ This example demonstrates:
 - Inverse relationships (`payment_customer` - finding the customer who made a payment)
 - Nested objects with complex relationships (`billing_address`)
 - Cross-concept navigation through relationship chains
+
+### Full example: table definition with semantics
+
+The examples above show only `s-context`. This one shows where it goes in an output port, next to the fields it refers
+to. Each key of `s-context` other than `s-base` and `s-type` is the `name` of an entry in `properties`.
+
+```json
+{
+  "name": "customer_payments",
+  "version": "1.0.0",
+  "promises": {
+    "platform": "Snowflake:SALES_DW",
+    "servicesType": "datastore-services",
+    "api": {
+      "specification": "datastoreapi",
+      "specificationVersion": "1.0.0",
+      "definition": {
+        "datastoreapi": "1.0.0",
+        "schema": {
+          "databaseName": "film_rental_sales",
+          "databaseSchemaName": "profit",
+          "tables": [
+            {
+              "name": "monthly_customer_payments",
+              "version": "1.0.0",
+              "specification": "json-schema",
+              "specificationVersion": "1",
+              "definition": {
+                "name": "monthly_customer_payments",
+                "type": "object",
+                "physicalType": "VIEW",
+                "description": "Payments of each customer, by month",
+                "s-context": {
+                  "s-base": "https://demo.blindata.io/logical/namespaces/name/filmRentalInc#",
+                  "s-type": "[Customer]",
+                  "customer_email": "[Customer].Email",
+                  "payment_month": "makes a[Payment].Payment Date",
+                  "total_payment": "[Payment].Amount",
+                  "load_id": null
+                },
+                "properties": {
+                  "customer_email": {
+                    "name": "customer_email",
+                    "type": "string",
+                    "physicalType": "VARCHAR",
+                    "description": "Email of the customer",
+                    "ordinalPosition": 1
+                  },
+                  "payment_month": {
+                    "name": "payment_month",
+                    "type": "string",
+                    "physicalType": "DATE",
+                    "description": "Month of the payments",
+                    "ordinalPosition": 2
+                  },
+                  "total_payment": {
+                    "name": "total_payment",
+                    "type": "number",
+                    "physicalType": "NUMBER",
+                    "description": "Total paid in the month",
+                    "ordinalPosition": 3
+                  },
+                  "load_id": {
+                    "name": "load_id",
+                    "type": "string",
+                    "physicalType": "VARCHAR",
+                    "description": "Technical load identifier",
+                    "ordinalPosition": 4
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+If the concepts, attributes and relationship exist in the namespace, the result in Blindata is:
+
+| Blindata object                             | Semantic link                                |
+|---------------------------------------------|----------------------------------------------|
+| Physical entity `monthly_customer_payments` | Concepts `Customer` and `Payment`            |
+| Physical field `customer_email`             | `[Customer].Email`                           |
+| Physical field `payment_month`              | `[Customer].makes a[Payment].Payment Date`   |
+| Physical field `total_payment`              | `[Payment].Amount`                           |
+| Physical field `load_id`                    | None                                         |
+
+`Payment` is linked to the table because of `total_payment`, whose path starts from it. `payment_month` alone would not be
+enough: there `Payment` is reached through the relationship `makes a`.
 
 # Examples
 
